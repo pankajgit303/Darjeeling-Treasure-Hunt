@@ -1,0 +1,223 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Public explorer profile without PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 48 },
+        "avatarUrl": { "type": "string", "maxLength": 512 },
+        "passportId": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "xp": { "type": "integer" },
+        "level": { "type": "integer" },
+        "streakDays": { "type": "integer" },
+        "adventureMode": { "type": "string", "enum": ["Solo Adventure", "Team Adventure", "Expedition Challenge", "Festival Challenge"] },
+        "difficulty": { "type": "string", "enum": ["Beginner", "Explorer", "Legendary"] },
+        "teamId": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "passportId", "xp", "level", "adventureMode", "difficulty", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII for authenticated explorer.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 254 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "createdAt", "updatedAt"]
+    },
+    "LocationItem": {
+      "title": "LocationItem",
+      "description": "Darjeeling treasure hunt destination.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "elevationMeters": { "type": "integer" },
+        "difficulty": { "type": "string", "enum": ["Beginner", "Explorer", "Legendary"] },
+        "xpReward": { "type": "integer" },
+        "historySummary": { "type": "string", "maxLength": 2000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "lat", "lng", "difficulty", "xpReward", "historySummary", "updatedAt"]
+    },
+    "Quest": {
+      "title": "Quest",
+      "description": "Structured adventure quest linking locations.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "mode": { "type": "string", "enum": ["Solo Adventure", "Team Adventure", "Expedition Challenge", "Festival Challenge"] },
+        "difficulty": { "type": "string", "enum": ["Beginner", "Explorer", "Legendary"] },
+        "locationCount": { "type": "integer" },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "mode", "difficulty", "locationCount", "active", "updatedAt"]
+    },
+    "Riddle": {
+      "title": "Riddle",
+      "description": "Public riddle prompt and progressive hints (answers remain server-side).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "locationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "difficulty": { "type": "string", "enum": ["Beginner", "Explorer", "Legendary"] },
+        "language": { "type": "string", "enum": ["en", "bn", "hi", "ne"] },
+        "prompt": { "type": "string", "minLength": 10, "maxLength": 1000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "locationId", "difficulty", "language", "prompt", "updatedAt"]
+    },
+    "Submission": {
+      "title": "Submission",
+      "description": "Checkpoint verification attempt by a player.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "locationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "method": { "type": "string", "enum": ["riddle", "gps", "scanner", "qr"] },
+        "status": { "type": "string", "enum": ["verified", "rejected", "flagged"] },
+        "distanceMeters": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "locationId", "method", "status", "createdAt"]
+    },
+    "PlayerProgress": {
+      "title": "PlayerProgress",
+      "description": "Per-user unlocked destination stamp & XP record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "locationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "xpAwarded": { "type": "integer" },
+        "stampCode": { "type": "string", "maxLength": 64 },
+        "unlockedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "locationId", "xpAwarded", "stampCode", "unlockedAt"]
+    },
+    "Achievement": {
+      "title": "Achievement",
+      "description": "Badge definition or unlocked badge record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 80 },
+        "description": { "type": "string", "maxLength": 240 },
+        "xpBonus": { "type": "integer" }
+      },
+      "required": ["id", "title", "description", "xpBonus"]
+    },
+    "Reward": {
+      "title": "Reward",
+      "description": "Expedition digital/physical treasure reward.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 120 },
+        "tier": { "type": "string", "maxLength": 40 },
+        "requiredStamps": { "type": "integer" }
+      },
+      "required": ["id", "title", "tier", "requiredStamps"]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public leaderboard ranking without PII.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "username": { "type": "string", "minLength": 2, "maxLength": 48 },
+        "xp": { "type": "integer" },
+        "level": { "type": "integer" },
+        "stampsCount": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "username", "xp", "level", "stampsCount", "updatedAt"]
+    },
+    "Team": {
+      "title": "Team",
+      "description": "Cooperative team for Team Adventure mode.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "leaderUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "totalXp": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "leaderUid", "totalXp", "createdAt"]
+    },
+    "FestivalEvent": {
+      "title": "FestivalEvent",
+      "description": "Darjeeling Quest live schedule & challenge event.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 120 },
+        "venue": { "type": "string", "maxLength": 120 },
+        "active": { "type": "boolean" }
+      },
+      "required": ["id", "title", "venue", "active"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "Public explorer profile"
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Owner-only PII record"
+    },
+    "/locations/{locationId}": {
+      "schema": { "$ref": "#/entities/LocationItem" },
+      "description": "Darjeeling treasure hunt destinations"
+    },
+    "/quests/{questId}": {
+      "schema": { "$ref": "#/entities/Quest" },
+      "description": "Adventure quests"
+    },
+    "/riddles/{riddleId}": {
+      "schema": { "$ref": "#/entities/Riddle" },
+      "description": "Generated location riddles"
+    },
+    "/submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/Submission" },
+      "description": "Player checkpoint submissions"
+    },
+    "/progress/{progressId}": {
+      "schema": { "$ref": "#/entities/PlayerProgress" },
+      "description": "Player unlocked stamps"
+    },
+    "/achievements/{achievementId}": {
+      "schema": { "$ref": "#/entities/Achievement" },
+      "description": "Achievement badges"
+    },
+    "/rewards/{rewardId}": {
+      "schema": { "$ref": "#/entities/Reward" },
+      "description": "Trail rewards"
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Global leaderboard rankings"
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/Team" },
+      "description": "Adventure teams"
+    },
+    "/events/{eventId}": {
+      "schema": { "$ref": "#/entities/FestivalEvent" },
+      "description": "Trail challenge events"
+    }
+  }
+}

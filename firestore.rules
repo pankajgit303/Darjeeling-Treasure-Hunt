@@ -1,0 +1,256 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'pankajsingha480@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidUserPublic(data, userId) {
+      return data.keys().hasAll(['uid', 'username', 'passportId', 'xp', 'level', 'adventureMode', 'difficulty', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'avatarUrl', 'passportId', 'xp', 'level', 'streakDays', 'adventureMode', 'difficulty', 'teamId', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 48
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 512))
+        && data.passportId is string && data.passportId.size() >= 4 && data.passportId.size() <= 40
+        && data.xp is int && data.xp >= 0 && data.xp <= 1000000
+        && data.level is int && data.level >= 1 && data.level <= 200
+        && (!('streakDays' in data) || (data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 3650))
+        && data.adventureMode in ['Solo Adventure', 'Team Adventure', 'Expedition Challenge', 'Festival Challenge']
+        && data.difficulty in ['Beginner', 'Explorer', 'Legendary']
+        && (!('teamId' in data) || (data.teamId is string && data.teamId.size() <= 128))
+        && data.updatedAt == request.time;
+    }
+
+    function isValidUserPrivate(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidLocation(data, locId) {
+      return data.keys().hasAll(['id', 'name', 'lat', 'lng', 'difficulty', 'xpReward', 'historySummary', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'lat', 'lng', 'elevationMeters', 'difficulty', 'xpReward', 'historySummary', 'updatedAt'])
+        && data.id == locId
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && data.lat is number && data.lat >= -90 && data.lat <= 90
+        && data.lng is number && data.lng >= -180 && data.lng <= 180
+        && (!('elevationMeters' in data) || (data.elevationMeters is int && data.elevationMeters >= 0 && data.elevationMeters <= 9000))
+        && data.difficulty in ['Beginner', 'Explorer', 'Legendary']
+        && data.xpReward is int && data.xpReward >= 10 && data.xpReward <= 5000
+        && data.historySummary is string && data.historySummary.size() <= 2000
+        && data.updatedAt == request.time;
+    }
+
+    function isValidQuest(data, questId) {
+      return data.keys().hasAll(['id', 'title', 'mode', 'difficulty', 'locationCount', 'active', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'title', 'mode', 'difficulty', 'locationCount', 'active', 'updatedAt'])
+        && data.id == questId
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.mode in ['Solo Adventure', 'Team Adventure', 'Expedition Challenge', 'Festival Challenge']
+        && data.difficulty in ['Beginner', 'Explorer', 'Legendary']
+        && data.locationCount is int && data.locationCount >= 1 && data.locationCount <= 50
+        && data.active is bool
+        && data.updatedAt == request.time;
+    }
+
+    function isValidRiddle(data, riddleId) {
+      return data.keys().hasAll(['id', 'locationId', 'difficulty', 'language', 'prompt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'locationId', 'difficulty', 'language', 'prompt', 'updatedAt'])
+        && data.id == riddleId
+        && isValidId(data.id)
+        && isValidId(data.locationId)
+        && data.difficulty in ['Beginner', 'Explorer', 'Legendary']
+        && data.language in ['en', 'bn', 'hi', 'ne']
+        && data.prompt is string && data.prompt.size() >= 10 && data.prompt.size() <= 1000
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSubmission(data, submissionId) {
+      return data.keys().hasAll(['id', 'uid', 'locationId', 'method', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'uid', 'locationId', 'method', 'status', 'distanceMeters', 'createdAt'])
+        && data.id == submissionId
+        && isValidId(data.id)
+        && isValidId(data.uid)
+        && isValidId(data.locationId)
+        && data.method in ['riddle', 'gps', 'scanner', 'qr']
+        && data.status in ['verified', 'rejected', 'flagged']
+        && (!('distanceMeters' in data) || (data.distanceMeters is number && data.distanceMeters >= 0 && data.distanceMeters <= 25000000))
+        && data.createdAt == request.time;
+    }
+
+    function isValidProgress(data, progressId) {
+      return data.keys().hasAll(['id', 'uid', 'locationId', 'xpAwarded', 'stampCode', 'unlockedAt'])
+        && data.keys().hasOnly(['id', 'uid', 'locationId', 'xpAwarded', 'stampCode', 'unlockedAt'])
+        && data.id == progressId
+        && isValidId(data.id)
+        && isValidId(data.uid)
+        && isValidId(data.locationId)
+        && data.xpAwarded is int && data.xpAwarded >= 0 && data.xpAwarded <= 5000
+        && data.stampCode is string && data.stampCode.size() >= 2 && data.stampCode.size() <= 64
+        && data.unlockedAt == request.time;
+    }
+
+    function isValidLeaderboard(data, userId) {
+      return data.keys().hasAll(['uid', 'username', 'xp', 'level', 'stampsCount', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'xp', 'level', 'stampsCount', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.username is string && data.username.size() >= 2 && data.username.size() <= 48
+        && data.xp is int && data.xp >= 0 && data.xp <= 1000000
+        && data.level is int && data.level >= 1 && data.level <= 200
+        && data.stampsCount is int && data.stampsCount >= 0 && data.stampsCount <= 100
+        && data.updatedAt == request.time;
+    }
+
+    function isValidTeam(data, teamId) {
+      return data.keys().hasAll(['id', 'name', 'leaderUid', 'totalXp', 'createdAt'])
+        && data.keys().hasOnly(['id', 'name', 'leaderUid', 'totalXp', 'createdAt'])
+        && data.id == teamId
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 64
+        && isValidId(data.leaderUid)
+        && data.totalXp is int && data.totalXp >= 0 && data.totalXp <= 10000000
+        && data.createdAt is timestamp;
+    }
+
+    match /test/connection {
+      allow get: if true;
+    }
+
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list, create, update, delete: if isAdmin();
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn();
+      allow list: if false;
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUserPublic(incoming(), userId);
+      allow update: if isValidId(userId) && isValidUserPublic(incoming(), userId) && (
+        isAdmin() ||
+        (isOwner(userId) && incoming().uid == existing().uid && incoming().passportId == existing().passportId && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'avatarUrl', 'xp', 'level', 'streakDays', 'adventureMode', 'difficulty', 'teamId', 'updatedAt']))
+      );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if false;
+        allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isValidUserPrivate(incoming(), userId) && incoming().createdAt == request.time;
+        allow update: if isValidId(userId) && isValidId(docId) && isValidUserPrivate(incoming(), userId) && (isOwner(userId) || isAdmin()) && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
+        allow delete: if isValidId(userId) && isValidId(docId) && isAdmin();
+      }
+    }
+
+    match /locations/{locationId} {
+      allow get: if isValidId(locationId);
+      allow list: if true;
+      allow create, update: if isValidId(locationId) && isAdmin() && isValidLocation(incoming(), locationId);
+      allow delete: if isValidId(locationId) && isAdmin();
+    }
+
+    match /quests/{questId} {
+      allow get: if isValidId(questId);
+      allow list: if true;
+      allow create, update: if isValidId(questId) && isAdmin() && isValidQuest(incoming(), questId);
+      allow delete: if isValidId(questId) && isAdmin();
+    }
+
+    match /riddles/{riddleId} {
+      allow get: if isValidId(riddleId);
+      allow list: if true;
+      allow create, update: if isValidId(riddleId) && isAdmin() && isValidRiddle(incoming(), riddleId);
+      allow delete: if isValidId(riddleId) && isAdmin();
+    }
+
+    match /submissions/{submissionId} {
+      allow get: if isValidId(submissionId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(submissionId) && isSignedIn() && isValidSubmission(incoming(), submissionId) && incoming().uid == request.auth.uid;
+      allow update: if isValidId(submissionId) && isAdmin() && isValidSubmission(incoming(), submissionId);
+      allow delete: if isValidId(submissionId) && isAdmin();
+    }
+
+    match /progress/{progressId} {
+      allow get: if isValidId(progressId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(progressId) && isSignedIn() && isValidProgress(incoming(), progressId) && incoming().uid == request.auth.uid;
+      allow update: if isValidId(progressId) && isValidProgress(incoming(), progressId) && (
+        isAdmin() ||
+        (isSignedIn() && existing().uid == request.auth.uid && incoming().uid == existing().uid && incoming().locationId == existing().locationId && incoming().diff(existing()).affectedKeys().hasOnly(['xpAwarded', 'stampCode', 'unlockedAt']))
+      );
+      allow delete: if isValidId(progressId) && isAdmin();
+    }
+
+    match /achievements/{achievementId} {
+      allow get: if isValidId(achievementId);
+      allow list: if true;
+      allow create, update, delete: if isValidId(achievementId) && isAdmin();
+    }
+
+    match /rewards/{rewardId} {
+      allow get: if isValidId(rewardId);
+      allow list: if true;
+      allow create, update, delete: if isValidId(rewardId) && isAdmin();
+    }
+
+    match /leaderboard/{userId} {
+      allow get: if isValidId(userId);
+      allow list: if true;
+      allow create: if isValidId(userId) && isOwner(userId) && isValidLeaderboard(incoming(), userId);
+      allow update: if isValidId(userId) && isValidLeaderboard(incoming(), userId) && (
+        isAdmin() ||
+        (isOwner(userId) && incoming().uid == existing().uid && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'xp', 'level', 'stampsCount', 'updatedAt']))
+      );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /teams/{teamId} {
+      allow get: if isValidId(teamId) && isSignedIn();
+      allow list: if isSignedIn() && (resource.data.leaderUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(teamId) && isSignedIn() && isValidTeam(incoming(), teamId) && incoming().leaderUid == request.auth.uid && incoming().createdAt == request.time;
+      allow update: if isValidId(teamId) && isValidTeam(incoming(), teamId) && (
+        isAdmin() ||
+        (isSignedIn() && existing().leaderUid == request.auth.uid && incoming().leaderUid == existing().leaderUid && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'totalXp']))
+      );
+      allow delete: if isValidId(teamId) && isAdmin();
+    }
+
+    match /events/{eventId} {
+      allow get: if isValidId(eventId);
+      allow list: if true;
+      allow create, update, delete: if isValidId(eventId) && isAdmin();
+    }
+  }
+}

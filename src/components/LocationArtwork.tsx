@@ -1,0 +1,97 @@
+import React, { useState } from 'react';
+import { Mountain } from 'lucide-react';
+import { DestinationLocation } from '../types/quest';
+
+interface LocationArtworkProps {
+  location: DestinationLocation;
+  className?: string;
+}
+
+const VARIANT_PALETTES: Record<
+  DestinationLocation['artworkVariant'],
+  { bg: string; accent: string; ridge: string }
+> = {
+  station: { bg: 'from-[#102E2A] via-[#0B1E1B] to-[#030712]', accent: '#FFB800', ridge: '#1F4E46' },
+  batasia: { bg: 'from-[#0F332B] via-[#102E2A] to-[#030712]', accent: '#10B981', ridge: '#18443C' },
+  monastery: { bg: 'from-[#3B1219] via-[#1C0F13] to-[#030712]', accent: '#FFB800', ridge: '#5C1B24' },
+  tiger_hill: { bg: 'from-[#2A1B3D] via-[#102E2A] to-[#030712]', accent: '#FFB800', ridge: '#3D2757' },
+  chowrasta: { bg: 'from-[#102E2A] via-[#163C35] to-[#030712]', accent: '#F5F1E8', ridge: '#21544B' },
+  tea_estate: { bg: 'from-[#0A3622] via-[#102E2A] to-[#030712]', accent: '#10B981', ridge: '#175438' },
+  museum: { bg: 'from-[#1E293B] via-[#102E2A] to-[#030712]', accent: '#FFB800', ridge: '#334155' },
+  pagoda: { bg: 'from-[#1D2D44] via-[#102E2A] to-[#030712]', accent: '#FFB800', ridge: '#2A4365' },
+  rock_garden: { bg: 'from-[#13382C] via-[#0E2421] to-[#030712]', accent: '#10B981', ridge: '#1E5242' },
+};
+
+export const LocationArtwork: React.FC<LocationArtworkProps> = ({ location, className = '' }) => {
+  const [imgFailed, setImgFailed] = useState(false);
+  const palette = VARIANT_PALETTES[location.artworkVariant];
+
+  if (location.imageUrl && !imgFailed) {
+    return (
+      <img
+        src={location.imageUrl}
+        alt={`${location.name} — ${location.subtitle} in Darjeeling`}
+        referrerPolicy="no-referrer"
+        loading="lazy"
+        onError={() => setImgFailed(true)}
+        className={`w-full h-full object-cover ${className}`}
+      />
+    );
+  }
+
+  return (
+    <div
+      className={`relative w-full h-full overflow-hidden bg-gradient-to-br ${palette.bg} flex items-end justify-between p-4 ${className}`}
+      role="img"
+      aria-label={`${location.name} heritage illustration`}
+    >
+      <svg
+        viewBox="0 0 400 260"
+        className="absolute inset-0 w-full h-full opacity-90"
+        preserveAspectRatio="xMidYMid slice"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id={`grad-${location.id}`} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={palette.accent} stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#030712" stopOpacity="0.85" />
+          </linearGradient>
+        </defs>
+        <circle cx="315" cy="58" r="28" fill={palette.accent} fillOpacity="0.22" />
+        <path
+          d="M0 210 L85 115 L155 168 L245 78 L330 148 L400 105 L400 260 L0 260 Z"
+          fill={palette.ridge}
+          fillOpacity="0.7"
+        />
+        <path
+          d="M0 230 L110 152 L205 198 L295 132 L400 185 L400 260 L0 260 Z"
+          fill={`url(#grad-${location.id})`}
+        />
+        {location.artworkVariant === 'station' || location.artworkVariant === 'museum' ? (
+          <g stroke={palette.accent} strokeWidth="2.5" fill="none" opacity="0.85">
+            <path d="M20 226 Q200 205 380 226" />
+            <rect x="135" y="162" width="120" height="44" rx="4" fill="#102E2A" />
+            <rect x="155" y="142" width="22" height="20" fill={palette.accent} />
+            <circle cx="160" cy="212" r="10" fill={palette.accent} />
+            <circle cx="230" cy="212" r="10" fill={palette.accent} />
+          </g>
+        ) : location.artworkVariant === 'chowrasta' ? (
+          <g stroke={palette.accent} strokeWidth="2" fill="none" opacity="0.8">
+            <circle cx="200" cy="175" r="26" />
+            <line x1="200" y1="125" x2="200" y2="225" />
+            <line x1="150" y1="175" x2="250" y2="175" />
+          </g>
+        ) : (
+          <g stroke={palette.accent} strokeWidth="2" fill="none" opacity="0.8">
+            <path d="M80 205 Q160 175 230 198 T360 182" />
+            <path d="M110 225 Q190 195 270 218 T380 205" />
+          </g>
+        )}
+      </svg>
+      <div className="relative z-10 flex items-center gap-2 text-xs font-mono-tabular text-[#F5F1E8]/85">
+        <Mountain className="w-4 h-4 text-[#FFB800]" />
+        <span>{location.elevationMeters} m ASL</span>
+      </div>
+    </div>
+  );
+};

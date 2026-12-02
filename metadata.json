@@ -1,0 +1,6 @@
+{
+  "name": "Darjeeling Quest AI",
+  "description": "AI-powered gamified treasure hunt across Darjeeling's iconic Himalayan heritage.",
+  "requestFramePermissions": ["geolocation", "camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

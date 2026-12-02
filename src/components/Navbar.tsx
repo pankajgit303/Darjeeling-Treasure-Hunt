@@ -1,0 +1,226 @@
+import React, { useState } from 'react';
+import {
+  Award,
+  Compass,
+  LayoutDashboard,
+  LogOut,
+  MapPin,
+  Menu,
+  Moon,
+  Shield,
+  Sun,
+  Trophy,
+  UserCheck,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import { signOutFirebase } from '../lib/firebase';
+import { useQuestStore } from '../store/questStore';
+import { AppView } from '../types/quest';
+import { PWAInstallButton } from './PWAInstallButton';
+
+const NAV_ITEMS: { id: AppView; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { id: 'home', label: 'Home', icon: Compass },
+  { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
+  { id: 'quest', label: 'Explore Map', icon: MapPin },
+  { id: 'passport', label: 'Passport', icon: Award },
+  { id: 'leaderboard', label: 'Rankings', icon: Trophy },
+];
+
+export const Navbar: React.FC = () => {
+  const {
+    theme,
+    toggleTheme,
+    activeView,
+    setActiveView,
+    player,
+    soundMuted,
+    toggleSoundMuted,
+    setAuthModalOpen,
+    logoutPlayer,
+  } = useQuestStore();
+
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const handleNav = (view: AppView) => {
+    setActiveView(view);
+    setMobileMenuOpen(false);
+  };
+
+  const handleLogout = async () => {
+    try {
+      await signOutFirebase();
+    } catch {
+      // Ignore if running demo mode
+    }
+    logoutPlayer();
+  };
+
+  return (
+    <header className="sticky top-0 z-40 border-b border-[#102E2A]/15 dark:border-white/10 bg-[#F5F1E8]/92 dark:bg-[#030712]/92 backdrop-blur-md">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-4">
+        {/* Left: Brand Wordmark */}
+        <button
+          type="button"
+          onClick={() => handleNav('home')}
+          className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 focus:outline-none"
+        >
+          <span className="w-9 h-9 rounded-lg bg-[#102E2A] border border-[#FFB800]/50 flex items-center justify-center text-[#FFB800] shadow-sm">
+            <Compass className="w-5 h-5" />
+          </span>
+          <span className="font-display font-bold text-base sm:text-lg tracking-tight text-[#030712] dark:text-[#F5F1E8]">
+            Darjeeling Quest
+          </span>
+        </button>
+
+        {/* Center: Primary Navigation Links */}
+        <nav aria-label="Primary Navigation" className="hidden lg:flex items-center gap-1">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activeView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleNav(item.id)}
+                className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  active
+                    ? 'bg-[#102E2A] text-[#F5F1E8] dark:bg-[#FFB800] dark:text-[#030712]'
+                    : 'text-[#030712]/75 dark:text-[#F5F1E8]/75 hover:bg-[#102E2A]/10 dark:hover:bg-white/10'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => handleNav('admin')}
+            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+              activeView === 'admin'
+                ? 'bg-[#8B5CF6] text-white'
+                : 'text-[#8B5CF6] hover:bg-[#8B5CF6]/10'
+            }`}
+          >
+            <Shield className="w-4 h-4" />
+            <span>Admin</span>
+          </button>
+        </nav>
+
+        {/* Right: Utility Controls + Single Primary Action */}
+        <div className="flex items-center gap-2 shrink-0">
+          <PWAInstallButton />
+
+          <button
+            type="button"
+            onClick={toggleSoundMuted}
+            aria-label={soundMuted ? 'Unmute audio effects' : 'Mute audio effects'}
+            className="p-2 rounded-lg border border-[#102E2A]/15 dark:border-white/15 text-[#030712]/80 dark:text-[#F5F1E8]/80 hover:bg-[#102E2A]/10 dark:hover:bg-white/10 transition-colors"
+          >
+            {soundMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleTheme}
+            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+            className="p-2 rounded-lg border border-[#102E2A]/15 dark:border-white/15 text-[#030712]/80 dark:text-[#F5F1E8]/80 hover:bg-[#102E2A]/10 dark:hover:bg-white/10 transition-colors"
+          >
+            {theme === 'dark' ? <Sun className="w-4 h-4 text-[#FFB800]" /> : <Moon className="w-4 h-4" />}
+          </button>
+
+          {player ? (
+            <div className="hidden sm:flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleNav('dashboard')}
+                className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#102E2A] text-[#F5F1E8] dark:bg-[#10B981] dark:text-[#030712] text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                <span className="max-w-[110px] truncate">{player.username}</span>
+                <span className="font-mono-tabular opacity-85">Lv.{player.level}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleLogout}
+                aria-label="Sign out"
+                className="p-2 rounded-lg border border-[#102E2A]/15 dark:border-white/15 text-[#030712]/70 dark:text-[#F5F1E8]/70 hover:text-red-500 transition-colors"
+              >
+                <LogOut className="w-4 h-4" />
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setAuthModalOpen(true)}
+              className="px-4 py-2 rounded-lg bg-[#FFB800] text-[#030712] text-xs sm:text-sm font-bold hover:bg-[#e5a600] transition-colors whitespace-nowrap shrink-0"
+            >
+              Sign In
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((o) => !o)}
+            aria-label={mobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={mobileMenuOpen}
+            className="lg:hidden p-2 rounded-lg border border-[#102E2A]/15 dark:border-white/15"
+          >
+            {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Mobile Drawer */}
+      {mobileMenuOpen && (
+        <div className="lg:hidden border-t border-[#102E2A]/15 dark:border-white/10 bg-[#F5F1E8] dark:bg-[#0B1416] px-4 py-4 space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            {NAV_ITEMS.map((item) => {
+              const Icon = item.icon;
+              const active = activeView === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleNav(item.id)}
+                  className={`flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm font-medium ${
+                    active
+                      ? 'bg-[#102E2A] text-[#F5F1E8] dark:bg-[#FFB800] dark:text-[#030712]'
+                      : 'bg-white/60 dark:bg-white/5 text-[#030712] dark:text-[#F5F1E8]'
+                  }`}
+                >
+                  <Icon className="w-4 h-4" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              onClick={() => handleNav('admin')}
+              className={`flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm font-medium ${
+                activeView === 'admin'
+                  ? 'bg-[#8B5CF6] text-white'
+                  : 'bg-[#8B5CF6]/15 text-[#8B5CF6]'
+              }`}
+            >
+              <Shield className="w-4 h-4" />
+              <span>Admin</span>
+            </button>
+          </div>
+          {player && (
+            <div className="pt-2 flex items-center justify-between border-t border-[#102E2A]/10 dark:border-white/10 text-xs">
+              <span>
+                Signed in as <strong>{player.username}</strong> ({player.xp} XP)
+              </span>
+              <button type="button" onClick={handleLogout} className="text-red-500 font-semibold">
+                Sign Out
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </header>
+  );
+};

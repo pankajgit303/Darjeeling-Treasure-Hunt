@@ -1,0 +1,165 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { Component, ErrorInfo, ReactNode, useEffect, useState } from 'react';
+import { onAuthStateChanged } from 'firebase/auth';
+import { AdminDashboard } from './components/AdminDashboard';
+import { AuthModal } from './components/AuthModal';
+import { ExplorerPassport } from './components/ExplorerPassport';
+import { HomePage } from './components/HomePage';
+import { LandmarkScannerModal } from './components/LandmarkScannerModal';
+import { LeaderboardView } from './components/LeaderboardView';
+import { LoadingScreen } from './components/LoadingScreen';
+import { Navbar } from './components/Navbar';
+import { PlayerDashboard } from './components/PlayerDashboard';
+import { OfflineIndicator } from './components/PWAInstallButton';
+import { QuestBotWidget } from './components/QuestBotWidget';
+import { QuestWorkspace } from './components/QuestWorkspace';
+import { TreasureUnlockModal } from './components/TreasureUnlockModal';
+import { auth, buildProfileFromFirebaseUser, syncUserProfileToFirestore } from './lib/firebase';
+import { useQuestStore } from './store/questStore';
+
+interface ErrorBoundaryState {
+  hasError: boolean;
+  message: string;
+}
+
+class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryState> {
+  state: ErrorBoundaryState = { hasError: false, message: '' };
+
+  static getDerivedStateFromError(err: Error): ErrorBoundaryState {
+    return { hasError: true, message: err.message || 'Unexpected application error.' };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error('Darjeeling Quest ErrorBoundary:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen flex items-center justify-center p-6 bg-[#030712] text-[#F5F1E8]">
+          <div className="max-w-md w-full rounded-2xl border border-[#FFB800]/40 bg-[#0B1416] p-6 text-center space-y-4">
+            <h1 className="font-display text-xl font-bold text-[#FFB800]">
+              Expedition Interrupted
+            </h1>
+            <p className="text-xs text-[#F5F1E8]/80">{this.state.message}</p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="px-4 py-2 rounded-lg bg-[#FFB800] text-[#030712] text-xs font-bold"
+            >
+              Reload Darjeeling Quest
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
+export default function App() {
+  const {
+    theme,
+    activeView,
+    introComplete,
+    setIntroComplete,
+    setAuthenticatedPlayer,
+  } = useQuestStore();
+
+  const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+
+  // Sync ?autostart=1 query param to skip cinematic loading screen when requested
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('autostart') === '1') {
+      setIntroComplete(true);
+    }
+  }, [setIntroComplete]);
+
+  // Apply light/dark class on <html>
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+  }, [theme]);
+
+  // Listen for Case A Google Maps quota exceeded signal
+  useEffect(() => {
+    const onQuota = () => setQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuota);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
+  }, []);
+
+  // Subscribe once to persistent Firebase Auth sessions
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (fbUser) => {
+      if (!fbUser) return;
+      const currentPlayer = useQuestStore.getState().player;
+      if (currentPlayer && !currentPlayer.isDemo && currentPlayer.uid === fbUser.uid) {
+        return;
+      }
+      const baseProfile = buildProfileFromFirebaseUser(fbUser);
+      setAuthenticatedPlayer(baseProfile);
+      void syncUserProfileToFirestore(baseProfile)
+        .then((hydrated) => {
+          setAuthenticatedPlayer(hydrated);
+        })
+        .catch(() => {});
+    });
+    return () => unsub();
+  }, [setAuthenticatedPlayer]);
+
+  return (
+    <AppErrorBoundary>
+      <div
+        data-theme={theme}
+        data-active-view={activeView}
+        className="min-h-screen bg-[#F5F1E8] text-[#030712] dark:bg-[#030712] dark:text-[#F5F1E8] transition-colors"
+      >
+        {quotaExceeded && (
+          <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
+            <span>
+              Google Maps Platform quota reached. If you are the app owner, visit{' '}
+              <a
+                href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline font-semibold text-amber-950 hover:text-amber-800"
+              >
+                maps developer site
+              </a>{' '}
+              for instructions to update your account.
+            </span>
+          </div>
+        )}
+
+        {!introComplete && <LoadingScreen onComplete={() => setIntroComplete(true)} />}
+
+        <Navbar />
+
+        <main>
+          {activeView === 'home' && <HomePage />}
+          {activeView === 'dashboard' && <PlayerDashboard />}
+          {activeView === 'quest' && (
+            <QuestWorkspace
+              quotaExceeded={quotaExceeded}
+              onOpenScanner={() => setScannerOpen(true)}
+            />
+          )}
+          {activeView === 'passport' && <ExplorerPassport />}
+          {activeView === 'leaderboard' && <LeaderboardView />}
+          {activeView === 'admin' && <AdminDashboard />}
+        </main>
+
+        <AuthModal />
+        <LandmarkScannerModal open={scannerOpen} onClose={() => setScannerOpen(false)} />
+        <TreasureUnlockModal />
+        <QuestBotWidget />
+        <OfflineIndicator />
+      </div>
+    </AppErrorBoundary>
+  );
+}

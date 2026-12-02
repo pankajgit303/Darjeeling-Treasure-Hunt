@@ -1,0 +1,221 @@
+import React, { useState } from 'react';
+import { Bot, Send, X } from 'lucide-react';
+import { useQuestStore } from '../store/questStore';
+import { LanguageCode } from '../types/quest';
+
+interface ChatMessage {
+  role: 'user' | 'assistant';
+  text: string;
+  retryPrompt?: string;
+}
+
+export const QuestBotWidget: React.FC = () => {
+  const {
+    questBotOpen,
+    setQuestBotOpen,
+    selectedLocationId,
+    stamps,
+    player,
+    updateAdventureSettings,
+    completeDailyChallenge,
+  } = useQuestStore();
+
+  const [input, setInput] = useState('');
+  const [sending, setSending] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([
+    {
+      role: 'assistant',
+      text: 'Namaste Explorer! I am QuestBot, your Himalayan AI guide for Darjeeling Quest AI. Ask me for subtle riddle clues, Darjeeling history, or directions in English, বাংলা, हिन्दी, or नेपाली.',
+    },
+  ]);
+
+  const activeLanguage: LanguageCode = player?.language || 'en';
+
+  const sendMessage = async (textToSend: string, isRetry = false) => {
+    const clean = textToSend.trim();
+    if (!clean || sending) return;
+
+    const baseMessages = isRetry ? messages.filter((m) => !m.retryPrompt) : [...messages, { role: 'user' as const, text: clean }];
+    setMessages(baseMessages);
+    if (!isRetry) {
+      setInput('');
+    }
+    setSending(true);
+
+    try {
+      const res = await fetch('/api/questbot/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          message: clean,
+          language: activeLanguage,
+          activeLocationId: selectedLocationId,
+          unlockedCount: stamps.length,
+          history: baseMessages.slice(-6).map(({ role, text }) => ({ role, text })),
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setMessages([
+          ...baseMessages,
+          {
+            role: 'assistant',
+            text: data.error || 'QuestBot is temporarily unreachable.',
+            retryPrompt: data.retryable === false ? undefined : clean,
+          },
+        ]);
+      } else {
+        setMessages([...baseMessages, { role: 'assistant', text: data.reply }]);
+        completeDailyChallenge('questbot');
+      }
+    } catch {
+      setMessages([
+        ...baseMessages,
+        {
+          role: 'assistant',
+          text: 'Connection interrupted. Please retry in a moment.',
+          retryPrompt: clean,
+        },
+      ]);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="fixed bottom-5 right-5 z-40">
+      {questBotOpen && (
+        <div
+          className="mb-3 w-[340px] sm:w-[380px] rounded-2xl border border-[#FFB800]/35 bg-[#F5F1E8] dark:bg-[#0B1416] shadow-2xl overflow-hidden flex flex-col"
+          role="dialog"
+          aria-label="QuestBot AI Adventure Assistant"
+        >
+          <div className="px-4 py-3 bg-[#102E2A] text-[#F5F1E8] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-full bg-[#FFB800] text-[#030712] flex items-center justify-center">
+                <Bot className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="text-sm font-bold">QuestBot Guide</p>
+                <p className="text-[11px] text-[#F5F1E8]/75">Multilingual Heritage Assistant</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <label htmlFor="questbot-lang" className="sr-only">
+                QuestBot Language
+              </label>
+              <select
+                id="questbot-lang"
+                value={activeLanguage}
+                onChange={(e) =>
+                  updateAdventureSettings(
+                    player?.adventureMode || 'Expedition Challenge',
+                    player?.difficulty || 'Explorer',
+                    e.target.value as LanguageCode
+                  )
+                }
+                className="bg-[#030712]/60 text-[#F5F1E8] text-xs px-2 py-1 rounded border border-white/15"
+              >
+                <option value="en">EN</option>
+                <option value="bn">বাংলা</option>
+                <option value="hi">हिन्दी</option>
+                <option value="ne">नेपाली</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => setQuestBotOpen(false)}
+                aria-label="Close QuestBot"
+                className="p-1 rounded hover:bg-white/10"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          <div className="p-3.5 h-72 overflow-y-auto space-y-2.5 text-xs">
+            {messages.map((m, idx) => (
+              <div
+                key={idx}
+                className={`p-2.5 rounded-xl max-w-[88%] leading-relaxed ${
+                  m.role === 'user'
+                    ? 'ml-auto bg-[#102E2A] text-[#F5F1E8]'
+                    : m.retryPrompt
+                      ? 'mr-auto bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/25'
+                      : 'mr-auto bg-white dark:bg-[#102E2A]/45 text-[#030712] dark:text-[#F5F1E8] border border-[#102E2A]/10 dark:border-white/10'
+                }`}
+              >
+                <p>{m.text}</p>
+                {m.retryPrompt && (
+                  <button
+                    type="button"
+                    onClick={() => void sendMessage(m.retryPrompt!, true)}
+                    disabled={sending}
+                    className="mt-2 px-2.5 py-1 rounded-md bg-red-500 text-white text-[11px] font-semibold hover:bg-red-600 disabled:opacity-50"
+                  >
+                    Retry
+                  </button>
+                )}
+              </div>
+            ))}
+            {sending && (
+              <div className="mr-auto p-2.5 rounded-xl bg-white/70 dark:bg-white/5 text-xs text-[#FFB800]">
+                QuestBot is consulting Darjeeling archives...
+              </div>
+            )}
+          </div>
+
+          <div className="px-3 pb-2 flex flex-wrap gap-1.5">
+            {['Give a subtle clue', 'History of Ghum', 'Tea trail tips'].map((chip) => (
+              <button
+                key={chip}
+                type="button"
+                onClick={() => sendMessage(chip)}
+                className="px-2.5 py-1 rounded-md text-[11px] font-medium bg-[#102E2A]/10 dark:bg-white/10 hover:bg-[#FFB800]/20 transition-colors"
+              >
+                {chip}
+              </button>
+            ))}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void sendMessage(input);
+            }}
+            className="p-3 border-t border-[#102E2A]/15 dark:border-white/10 flex gap-2"
+          >
+            <label htmlFor="questbot-input" className="sr-only">
+              Ask QuestBot a question
+            </label>
+            <input
+              id="questbot-input"
+              type="text"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Ask QuestBot in EN, BN, HI, NE..."
+              className="flex-1 px-3 py-2 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-white dark:bg-[#030712] focus:outline-none focus:ring-1 focus:ring-[#FFB800]"
+            />
+            <button
+              type="submit"
+              disabled={sending}
+              aria-label="Send message to QuestBot"
+              className="p-2 rounded-lg bg-[#FFB800] text-[#030712] hover:bg-[#e5a600] disabled:opacity-50"
+            >
+              <Send className="w-4 h-4" />
+            </button>
+          </form>
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={() => setQuestBotOpen(!questBotOpen)}
+        aria-label={questBotOpen ? 'Close QuestBot Assistant' : 'Open QuestBot Assistant'}
+        className="w-13 h-13 rounded-full bg-[#102E2A] text-[#FFB800] border-2 border-[#FFB800] shadow-xl flex items-center justify-center hover:scale-105 transition-transform"
+      >
+        <Bot className="w-6 h-6" />
+      </button>
+    </div>
+  );
+};
