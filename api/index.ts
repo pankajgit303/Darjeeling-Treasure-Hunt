@@ -27,11 +27,32 @@ export default function handler(req: VercelRequest, res: ServerResponse) {
 
   // If Vercel's Node runtime already parsed the request body, mark it as parsed for Express
   if (req.body !== undefined) {
+    if (typeof req.body === 'string') {
+      try {
+        req.body = JSON.parse(req.body);
+      } catch {
+        // Keep raw string body if non-JSON
+      }
+    }
     req._body = true;
   }
 
-  return app(
-    req as unknown as Parameters<typeof app>[0],
-    res as unknown as Parameters<typeof app>[1]
-  );
+  try {
+    return app(
+      req as unknown as Parameters<typeof app>[0],
+      res as unknown as Parameters<typeof app>[1]
+    );
+  } catch (err) {
+    console.error('[api/index] Handler exception:', err);
+    if (!res.headersSent) {
+      res.statusCode = 500;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(
+        JSON.stringify({
+          error: err instanceof Error ? err.message : 'Serverless API handler error.',
+          code: 'SERVERLESS_HANDLER_ERROR',
+        })
+      );
+    }
+  }
 }

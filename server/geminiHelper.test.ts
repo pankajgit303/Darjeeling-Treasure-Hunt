@@ -115,3 +115,27 @@ test('generateContentWithRetry does not retry non-retryable 403 error', async ()
   );
   assert.equal(calls, 1);
 });
+
+test('generateContentWithRetry falls back immediately when primary model returns 404 NOT_FOUND', async () => {
+  const modelsUsed: string[] = [];
+  const fakeAi = {
+    models: {
+      generateContent: async ({ model }: { model: string }) => {
+        modelsUsed.push(model);
+        if (model === PRIMARY_GEMINI_MODEL) {
+          throw new Error('{"error":{"code":404,"status":"NOT_FOUND"}}');
+        }
+        return { text: 'fallback on 404' } as GenerateContentResponse;
+      },
+    },
+  } as unknown as Pick<GoogleGenAI, 'models'>;
+
+  const res = await generateContentWithRetry(
+    fakeAi,
+    { model: PRIMARY_GEMINI_MODEL, contents: 'hello' },
+    { maxPrimaryAttempts: 3, sleep: async () => {} }
+  );
+
+  assert.deepEqual(modelsUsed, [PRIMARY_GEMINI_MODEL, FALLBACK_GEMINI_MODEL]);
+  assert.equal(res.text, 'fallback on 404');
+});

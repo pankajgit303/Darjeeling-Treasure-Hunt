@@ -55,11 +55,17 @@ export const QuestBotWidget: React.FC = () => {
           history: baseMessages.slice(-6).map(({ role, text }) => ({ role, text })),
         }),
       });
-      const data = await res.json().catch(() => ({}));
+      const rawText = await res.text();
+      let data: { reply?: string; error?: string; retryable?: boolean } = {};
+      try {
+        data = rawText ? (JSON.parse(rawText) as typeof data) : {};
+      } catch {
+        data = {};
+      }
       if (!res.ok) {
         const fallbackText =
           res.status === 404
-            ? 'QuestBot API endpoint (/api/questbot/chat) was not found on this deployment. Deploy the /api routes and set GEMINI_API_KEY in environment variables.'
+            ? 'QuestBot API endpoint (/api/questbot/chat) was not found on this deployment (HTTP 404). Redeploy the latest code with /api/index.ts and vercel.json, and ensure GEMINI_API_KEY is set.'
             : `QuestBot is temporarily unreachable (HTTP ${res.status}).`;
         setMessages([
           ...baseMessages,
@@ -70,7 +76,13 @@ export const QuestBotWidget: React.FC = () => {
           },
         ]);
       } else {
-        setMessages([...baseMessages, { role: 'assistant', text: data.reply }]);
+        setMessages([
+          ...baseMessages,
+          {
+            role: 'assistant',
+            text: data.reply || 'QuestBot received an empty response. Please try asking again.',
+          },
+        ]);
         completeDailyChallenge('questbot');
       }
     } catch {
@@ -78,7 +90,7 @@ export const QuestBotWidget: React.FC = () => {
         ...baseMessages,
         {
           role: 'assistant',
-          text: 'Connection interrupted. Please retry in a moment.',
+          text: 'Connection interrupted reaching QuestBot. Please retry in a moment.',
           retryPrompt: clean,
         },
       ]);

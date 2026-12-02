@@ -30,6 +30,7 @@ import {
 const MODEL_TEXT = PRIMARY_GEMINI_MODEL;
 
 function sendGeminiError(res: Response, err: unknown) {
+  console.error('[DarjeelingQuestAPI] Gemini error:', err);
   const parsed = parseGeminiApiError(err);
   res.status(parsed.statusCode).json({
     error: parsed.userMessage,
@@ -39,7 +40,9 @@ function sendGeminiError(res: Response, err: unknown) {
 }
 
 export function getGeminiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const apiKey =
+    process.env.GEMINI_API_KEY?.trim() ||
+    process.env.GOOGLE_API_KEY?.trim();
   if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
     return null;
   }
@@ -84,7 +87,8 @@ const weatherCache = new Map<string, { expiresAt: number; data: DarjeelingCondit
 
 async function fetchLiveDarjeelingConditions(
   lat = 27.0225,
-  lng = 88.2555
+  lng = 88.2555,
+  timeoutMs = 6000
 ): Promise<DarjeelingConditions> {
   const key = `${lat.toFixed(2)},${lng.toFixed(2)}`;
   const cached = weatherCache.get(key);
@@ -97,7 +101,7 @@ async function fetchLiveDarjeelingConditions(
     `&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,cloud_cover,wind_speed_10m,visibility` +
     `&daily=sunrise,sunset&timezone=Asia%2FKolkata&forecast_days=1`;
 
-  const response = await fetch(url, { signal: AbortSignal.timeout(6000) });
+  const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
   if (!response.ok) {
     throw new Error(`Open-Meteo returned HTTP ${response.status}`);
   }
@@ -780,7 +784,8 @@ export function createApiApp(): express.Express {
       try {
         const cond = await fetchLiveDarjeelingConditions(
           activeLocation?.coords.lat ?? 27.0225,
-          activeLocation?.coords.lng ?? 88.2555
+          activeLocation?.coords.lng ?? 88.2555,
+          1500
         );
         liveWeatherNote = `Live Darjeeling Weather: ${cond.temperatureC}°C (${cond.conditionLabel}), cloud cover ${cond.cloudCoverPct}%, visibility ${cond.visibilityKm} km, wind ${cond.windKmh} km/h, sunrise ${cond.sunriseLocal} IST.`;
       } catch {
@@ -819,6 +824,23 @@ export function createApiApp(): express.Express {
       });
     } catch (err) {
       sendGeminiError(res, err);
+    }
+  });
+
+  app.use('/api', (req, res) => {
+    res.status(404).json({
+      error: `API endpoint ${req.path} was not found.`,
+      code: 'API_ROUTE_NOT_FOUND',
+    });
+  });
+
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    console.error('[DarjeelingQuestAPI] Unhandled error:', err);
+    if (!res.headersSent) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Internal server error.',
+        code: 'INTERNAL_SERVER_ERROR',
+      });
     }
   });
 

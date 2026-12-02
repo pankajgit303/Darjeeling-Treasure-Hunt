@@ -184,6 +184,9 @@ export async function generateContentWithRetry(
     } catch (err) {
       lastError = err;
       const parsed = parseGeminiApiError(err);
+      if (parsed.code === 'MODEL_NOT_FOUND') {
+        break;
+      }
       if (!parsed.retryable) {
         throw err;
       }
@@ -198,7 +201,7 @@ export async function generateContentWithRetry(
   if (
     fallbackModel &&
     fallbackModel !== params.model &&
-    parsedAfterPrimary.retryable
+    (parsedAfterPrimary.retryable || parsedAfterPrimary.code === 'MODEL_NOT_FOUND')
   ) {
     try {
       return await ai.models.generateContent({
