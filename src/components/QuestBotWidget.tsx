@@ -57,11 +57,15 @@ export const QuestBotWidget: React.FC = () => {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        const fallbackText =
+          res.status === 404
+            ? 'QuestBot API endpoint (/api/questbot/chat) was not found on this deployment. Deploy the /api routes and set GEMINI_API_KEY in environment variables.'
+            : `QuestBot is temporarily unreachable (HTTP ${res.status}).`;
         setMessages([
           ...baseMessages,
           {
             role: 'assistant',
-            text: data.error || 'QuestBot is temporarily unreachable.',
+            text: data.error || fallbackText,
             retryPrompt: data.retryable === false ? undefined : clean,
           },
         ]);
