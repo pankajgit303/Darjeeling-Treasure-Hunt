@@ -129,8 +129,12 @@ export const ExplorerPassport: React.FC = () => {
                   <p className="font-mono-tabular text-xs text-[#FFB800] font-semibold">
                     #{loc.order} · {loc.elevationMeters} m
                   </p>
-                  <h2 className="font-display text-lg font-bold mt-0.5">{loc.name}</h2>
-                  <p className="text-xs text-[#030712]/65 dark:text-[#F5F1E8]/65">{loc.subtitle}</p>
+                  <h2 className="font-display text-lg font-bold mt-0.5">
+                    {stamp ? loc.name : `Mystery Checkpoint #${loc.order}`}
+                  </h2>
+                  <p className="text-xs text-[#030712]/65 dark:text-[#F5F1E8]/65">
+                    {stamp ? loc.subtitle : 'Submit a location photo to reveal & stamp'}
+                  </p>
                 </div>
 
                 {/* Circular Passport Stamp Seal */}

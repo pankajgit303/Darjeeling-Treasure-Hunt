@@ -1,29 +1,39 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AdvancedMarker,
+  APILoadingStatus,
   APIProvider,
   InfoWindow,
   Map as GoogleMap,
   useAdvancedMarkerRef,
   useApiIsLoaded,
   useApiLoadingStatus,
-  APILoadingStatus,
   useMap,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
 import {
+  Bike,
   Car,
+  ChevronDown,
+  ChevronUp,
   CloudSun,
+  Coffee,
   Compass,
+  Crosshair,
   Footprints,
   Layers,
   LocateFixed,
   MapPin,
+  Maximize2,
+  Mountain,
   Navigation,
   Route as RouteIcon,
   Satellite,
+  Search,
   Star,
   Sunrise,
+  TrainFront,
+  X,
 } from 'lucide-react';
 import { DARJEELING_CENTER } from '../data/darjeelingLocations';
 import { useQuestStore } from '../store/questStore';
@@ -31,13 +41,114 @@ import { Coordinates, DestinationLocation } from '../types/quest';
 import { calculateDistanceMeters, formatDistance } from '../utils/questLogic';
 
 const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) || '';
+const INTERNAL_ATTRIBUTION_IDS = ['gmp_mcp_codeassist_v1_aistudio'];
+
+type TravelModeOption = 'WALKING' | 'DRIVING' | 'TWO_WHEELER';
+type MapLayerOption = 'roadmap' | 'terrain' | 'hybrid';
+type NearbyCategory = 'cafe' | 'transit' | null;
+
+interface LatLngPoint {
+  lat: number;
+  lng: number;
+}
+
+type MapsAdvancedMarkerElement = HTMLElement;
 
 interface MapsPolyline {
   setMap: (map: unknown) => void;
   setOptions: (opts: Record<string, unknown>) => void;
 }
 
-type MapsAdvancedMarkerElement = HTMLElement;
+interface MapsAttribution {
+  provider?: string | null;
+  providerURI?: string | null;
+}
+
+interface MapsLatLngResult {
+  lat: () => number;
+  lng: () => number;
+}
+
+interface MapsPlaceResult {
+  id: string;
+  displayName?: string | null;
+  formattedAddress?: string | null;
+  location?: MapsLatLngResult | null;
+  rating?: number | null;
+  userRatingCount?: number | null;
+  businessStatus?: string | null;
+  openingHours?: { weekdayDescriptions?: string[] } | null;
+  attributions?: MapsAttribution[] | null;
+  fetchFields?: (opts: { fields: string[] }) => Promise<void>;
+}
+
+interface MapsRouteStep {
+  instructions?: string | null;
+  distanceMeters?: number;
+  localizedValues?: {
+    distance?: string | null;
+    staticDuration?: string | null;
+  } | null;
+}
+
+interface MapsRouteResult {
+  createPolylines: () => MapsPolyline[];
+  distanceMeters?: number;
+  durationMillis?: number;
+  viewport?: unknown;
+  legs?: Array<{ steps?: MapsRouteStep[] }>;
+}
+
+interface MapsRoutesLibrary {
+  Route?: {
+    computeRoutes: (req: Record<string, unknown>) => Promise<{
+      routes?: MapsRouteResult[];
+    }>;
+  };
+}
+
+interface MapsAutocompleteSuggestion {
+  placePrediction?: {
+    placeId?: string;
+    text: { text: string };
+    toPlace: () => MapsPlaceResult;
+  } | null;
+}
+
+interface MapsPlacesLibrary {
+  Place?: {
+    searchByText: (req: Record<string, unknown>) => Promise<{ places?: MapsPlaceResult[] }>;
+    searchNearby: (req: Record<string, unknown>) => Promise<{ places?: MapsPlaceResult[] }>;
+  };
+  AutocompleteSessionToken?: new () => unknown;
+  AutocompleteSuggestion?: {
+    fetchAutocompleteSuggestions: (
+      req: Record<string, unknown>
+    ) => Promise<{ suggestions?: MapsAutocompleteSuggestion[] }>;
+  };
+}
+
+interface MapsCoreLibrary {
+  LatLngBounds?: new () => { extend: (pt: LatLngPoint) => void };
+}
+
+interface MapsLibraryWithCircle {
+  Circle?: new (opts: Record<string, unknown>) => { setMap: (map: unknown) => void };
+}
+
+interface RouteStepSummary {
+  instructions: string;
+  distanceText: string;
+  durationText: string;
+}
+
+interface RouteSummary {
+  distanceMeters: number;
+  durationMinutes: number;
+  travelMode: TravelModeOption;
+  steps: RouteStepSummary[];
+  fallbackDirect?: boolean;
+}
 
 interface PlaceEnrichment {
   displayName: string;
@@ -49,25 +160,154 @@ interface PlaceEnrichment {
   attributions?: Array<{ provider?: string; providerURI?: string }>;
 }
 
+interface NearbyPlacePin {
+  id: string;
+  displayName: string;
+  formattedAddress: string;
+  position: LatLngPoint;
+  rating?: number;
+  userRatingCount?: number;
+  businessStatus?: string;
+  category: 'cafe' | 'transit' | 'search';
+  attributions?: Array<{ provider?: string; providerURI?: string }>;
+}
+
+interface CameraCommand {
+  type: 'target' | 'explorer' | 'fit-all' | 'point';
+  point?: LatLngPoint;
+  nonce: number;
+}
+
+function toLatLng(coords: Coordinates | LatLngPoint): LatLngPoint {
+  return { lat: Number(coords.lat), lng: Number(coords.lng) };
+}
+
+function isQuotaError(err: unknown): boolean {
+  const raw =
+    err instanceof Error
+      ? `${err.name} ${err.message}`
+      : typeof err === 'object' && err !== null
+        ? JSON.stringify(err)
+        : String(err);
+  const upper = raw.toUpperCase();
+  return (
+    upper.includes('OVER_QUERY_LIMIT') ||
+    upper.includes('RESOURCE_EXHAUSTED') ||
+    upper.includes('OVERQUOTAMAPERROR') ||
+    upper.includes('QUOTAEXCEEDEDERROR') ||
+    upper.includes('429')
+  );
+}
+
+function triggerQuotaNoticeIfNeeded(err: unknown): void {
+  if (isQuotaError(err) && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
+  }
+}
+
+interface MapViewportControllerProps {
+  locations: DestinationLocation[];
+  selectedLocation: DestinationLocation;
+  effectiveCoords: LatLngPoint;
+  cameraCommand: CameraCommand | null;
+}
+
+const MapViewportController: React.FC<MapViewportControllerProps> = ({
+  locations,
+  selectedLocation,
+  effectiveCoords,
+  cameraCommand,
+}) => {
+  const map = useMap();
+  const coreLib = useMapsLibrary('core') as unknown as MapsCoreLibrary | null;
+  const prevLocIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!map) return;
+    if (prevLocIdRef.current !== selectedLocation.id) {
+      prevLocIdRef.current = selectedLocation.id;
+      map.panTo(toLatLng(selectedLocation.coords));
+      const currentZoom = map.getZoom();
+      if (typeof currentZoom === 'number' && currentZoom < 13) {
+        map.setZoom(14);
+      }
+    }
+  }, [map, selectedLocation.id, selectedLocation.coords]);
+
+  useEffect(() => {
+    if (!map || !cameraCommand) return;
+    if (cameraCommand.type === 'target') {
+      map.panTo(toLatLng(selectedLocation.coords));
+      map.setZoom(15);
+    } else if (cameraCommand.type === 'explorer') {
+      map.panTo(effectiveCoords);
+      map.setZoom(15);
+    } else if (cameraCommand.type === 'point' && cameraCommand.point) {
+      map.panTo(cameraCommand.point);
+      map.setZoom(16);
+    } else if (cameraCommand.type === 'fit-all' && coreLib?.LatLngBounds) {
+      const bounds = new coreLib.LatLngBounds();
+      locations.forEach((loc) => bounds.extend(toLatLng(loc.coords)));
+      bounds.extend(effectiveCoords);
+      map.fitBounds(bounds as unknown as Parameters<typeof map.fitBounds>[0], 56);
+    }
+  }, [map, coreLib, cameraCommand, locations, selectedLocation.coords, effectiveCoords]);
+
+  return null;
+};
+
+interface CheckpointGeofenceCircleProps {
+  center: LatLngPoint;
+  radiusMeters: number;
+  unlocked: boolean;
+}
+
+const CheckpointGeofenceCircle: React.FC<CheckpointGeofenceCircleProps> = ({
+  center,
+  radiusMeters,
+  unlocked,
+}) => {
+  const map = useMap();
+  const mapsLib = useMapsLibrary('maps') as unknown as MapsLibraryWithCircle | null;
+
+  useEffect(() => {
+    if (!map || !mapsLib?.Circle) return;
+    const circle = new mapsLib.Circle({
+      map,
+      center,
+      radius: radiusMeters,
+      clickable: false,
+      strokeColor: unlocked ? '#10B981' : '#FFB800',
+      strokeOpacity: 0.75,
+      strokeWeight: 2,
+      fillColor: unlocked ? '#10B981' : '#FFB800',
+      fillOpacity: 0.14,
+    });
+    return () => {
+      circle.setMap(null);
+    };
+  }, [map, mapsLib, center.lat, center.lng, radiusMeters, unlocked]);
+
+  return null;
+};
+
 interface RouteOverlayProps {
-  origin: Coordinates;
-  destination: Coordinates;
-  travelMode: 'WALKING' | 'DRIVING';
-  onRouteComputed: (summary: {
-    distanceMeters: number;
-    durationMinutes: number;
-    travelMode: 'WALKING' | 'DRIVING';
-  } | null) => void;
+  origin: LatLngPoint;
+  destination: LatLngPoint;
+  travelMode: TravelModeOption;
+  onRouteState: (state: { loading: boolean; error: string | null }) => void;
+  onRouteComputed: (summary: RouteSummary | null) => void;
 }
 
 const RouteOverlay: React.FC<RouteOverlayProps> = ({
   origin,
   destination,
   travelMode,
+  onRouteState,
   onRouteComputed,
 }) => {
   const map = useMap();
-  const routesLib = useMapsLibrary('routes');
+  const routesLib = useMapsLibrary('routes') as unknown as MapsRoutesLibrary | null;
   const polylinesRef = useRef<MapsPolyline[]>([]);
 
   useEffect(() => {
@@ -77,41 +317,52 @@ const RouteOverlay: React.FC<RouteOverlayProps> = ({
     polylinesRef.current = [];
 
     let cancelled = false;
+    onRouteState({ loading: true, error: null });
+
+    const RouteClass = routesLib.Route;
+    if (!RouteClass?.computeRoutes) {
+      onRouteState({ loading: false, error: 'Routes SDK unavailable.' });
+      return;
+    }
+
     const request = {
-      origin,
-      destination,
+      origin: toLatLng(origin),
+      destination: toLatLng(destination),
       travelMode,
-      fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
-      internalUsageAttributionIds: ['gmp_mcp_codeassist_v1_aistudio'],
+      fields: ['path', 'distanceMeters', 'durationMillis', 'viewport', 'legs'],
+      internalUsageAttributionIds: INTERNAL_ATTRIBUTION_IDS,
     };
-
-    const RouteClass = (routesLib as unknown as {
-      Route?: {
-        computeRoutes: (req: unknown) => Promise<{
-          routes?: Array<{
-            createPolylines: () => MapsPolyline[];
-            distanceMeters?: number;
-            durationMillis?: number;
-            viewport?: unknown;
-          }>;
-        }>;
-      };
-    }).Route;
-
-    if (!RouteClass?.computeRoutes) return;
 
     RouteClass.computeRoutes(request)
       .then((res) => {
         if (cancelled) return;
         const primary = res.routes?.[0];
         if (!primary) {
-          onRouteComputed(null);
+          onRouteState({
+            loading: false,
+            error: 'No road/path route found; showing straight-line distance.',
+          });
+          const directDist = calculateDistanceMeters(origin, destination);
+          onRouteComputed({
+            distanceMeters: directDist,
+            durationMinutes: Math.max(
+              1,
+              Math.round(directDist / (travelMode === 'WALKING' ? 75 : 350))
+            ),
+            travelMode,
+            steps: [],
+            fallbackDirect: true,
+          });
           return;
         }
+
+        const strokeColor =
+          travelMode === 'WALKING' ? '#FFB800' : travelMode === 'TWO_WHEELER' ? '#8B5CF6' : '#10B981';
+
         const created = primary.createPolylines();
         created.forEach((line) => {
           line.setOptions({
-            strokeColor: travelMode === 'WALKING' ? '#FFB800' : '#10B981',
+            strokeColor,
             strokeOpacity: 0.92,
             strokeWeight: 5,
           });
@@ -120,17 +371,46 @@ const RouteOverlay: React.FC<RouteOverlayProps> = ({
         polylinesRef.current = created;
 
         if (primary.viewport) {
-          map.fitBounds(primary.viewport, 64);
+          map.fitBounds(primary.viewport as Parameters<typeof map.fitBounds>[0], 64);
         }
+
+        const rawSteps = primary.legs?.[0]?.steps || [];
+        const steps: RouteStepSummary[] = rawSteps
+          .filter((s) => Boolean(s.instructions))
+          .slice(0, 12)
+          .map((s) => ({
+            instructions: s.instructions || '',
+            distanceText: s.localizedValues?.distance || formatDistance(s.distanceMeters || 0),
+            durationText: s.localizedValues?.staticDuration || '',
+          }));
+
+        onRouteState({ loading: false, error: null });
         onRouteComputed({
           distanceMeters: primary.distanceMeters ?? calculateDistanceMeters(origin, destination),
           durationMinutes: Math.max(1, Math.round((primary.durationMillis ?? 600_000) / 60_000)),
           travelMode,
+          steps,
+          fallbackDirect: false,
         });
       })
-      .catch(() => {
+      .catch((err: unknown) => {
+        triggerQuotaNoticeIfNeeded(err);
         if (!cancelled) {
-          onRouteComputed(null);
+          const directDist = calculateDistanceMeters(origin, destination);
+          onRouteState({
+            loading: false,
+            error: 'Live route preview unavailable here; showing direct mountain distance.',
+          });
+          onRouteComputed({
+            distanceMeters: directDist,
+            durationMinutes: Math.max(
+              1,
+              Math.round(directDist / (travelMode === 'WALKING' ? 75 : 350))
+            ),
+            travelMode,
+            steps: [],
+            fallbackDirect: true,
+          });
         }
       });
 
@@ -139,7 +419,7 @@ const RouteOverlay: React.FC<RouteOverlayProps> = ({
       polylinesRef.current.forEach((p) => p.setMap(null));
       polylinesRef.current = [];
     };
-  }, [map, routesLib, origin.lat, origin.lng, destination.lat, destination.lng, travelMode, onRouteComputed]);
+  }, [map, routesLib, origin.lat, origin.lng, destination.lat, destination.lng, travelMode, onRouteComputed, onRouteState]);
 
   return null;
 };
@@ -150,36 +430,18 @@ interface PlaceLookupHelperProps {
 }
 
 const PlaceLookupHelper: React.FC<PlaceLookupHelperProps> = ({ selectedLocation, onPlaceLoaded }) => {
-  const placesLib = useMapsLibrary('places');
+  const placesLib = useMapsLibrary('places') as unknown as MapsPlacesLibrary | null;
   const cacheRef = useRef<Record<string, PlaceEnrichment | null>>({});
 
   useEffect(() => {
-    if (!placesLib) return;
+    if (!placesLib?.Place?.searchByText) return;
     if (Object.prototype.hasOwnProperty.call(cacheRef.current, selectedLocation.id)) {
       onPlaceLoaded(selectedLocation.id, cacheRef.current[selectedLocation.id]);
       return;
     }
 
-    const PlaceClass = (placesLib as unknown as {
-      Place?: {
-        searchByText: (req: Record<string, unknown>) => Promise<{
-          places?: Array<{
-            displayName?: string;
-            formattedAddress?: string;
-            rating?: number;
-            userRatingCount?: number;
-            businessStatus?: string;
-            openingHours?: { weekdayDescriptions?: string[] };
-            attributions?: Array<{ provider?: string; providerURI?: string }>;
-          }>;
-        }>;
-      };
-    }).Place;
-
-    if (!PlaceClass?.searchByText) return;
-
     let cancelled = false;
-    PlaceClass.searchByText({
+    placesLib.Place.searchByText({
       textQuery: `${selectedLocation.name} Darjeeling`,
       fields: [
         'displayName',
@@ -190,11 +452,11 @@ const PlaceLookupHelper: React.FC<PlaceLookupHelperProps> = ({ selectedLocation,
         'openingHours',
         'businessStatus',
       ],
-      locationBias: selectedLocation.coords,
+      locationBias: toLatLng(selectedLocation.coords),
       maxResultCount: 1,
       language: 'en',
       region: 'IN',
-      internalUsageAttributionIds: ['gmp_mcp_codeassist_v1_aistudio'],
+      internalUsageAttributionIds: INTERNAL_ATTRIBUTION_IDS,
     })
       .then((res) => {
         if (cancelled) return;
@@ -209,14 +471,18 @@ const PlaceLookupHelper: React.FC<PlaceLookupHelperProps> = ({ selectedLocation,
           formattedAddress: p.formattedAddress || 'Darjeeling, West Bengal, India',
           rating: typeof p.rating === 'number' ? p.rating : undefined,
           userRatingCount: typeof p.userRatingCount === 'number' ? p.userRatingCount : undefined,
-          businessStatus: p.businessStatus,
+          businessStatus: p.businessStatus ? String(p.businessStatus) : undefined,
           weekdayDescriptions: p.openingHours?.weekdayDescriptions,
-          attributions: p.attributions,
+          attributions: p.attributions?.map((a) => ({
+            provider: a.provider ?? undefined,
+            providerURI: a.providerURI ?? undefined,
+          })),
         };
         cacheRef.current[selectedLocation.id] = info;
         onPlaceLoaded(selectedLocation.id, info);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
+        triggerQuotaNoticeIfNeeded(err);
         if (!cancelled) {
           cacheRef.current[selectedLocation.id] = null;
           onPlaceLoaded(selectedLocation.id, null);
@@ -227,6 +493,166 @@ const PlaceLookupHelper: React.FC<PlaceLookupHelperProps> = ({ selectedLocation,
       cancelled = true;
     };
   }, [placesLib, selectedLocation, onPlaceLoaded]);
+
+  return null;
+};
+
+interface NearbyPlacesBridgeProps {
+  center: LatLngPoint;
+  category: NearbyCategory;
+  searchQuery: string;
+  onSuggestionsChanged: (items: Array<{ id: string; text: string; select: () => Promise<void> }>) => void;
+  onNearbyPinsLoaded: (pins: NearbyPlacePin[], statusMsg: string | null) => void;
+  onSearchPinSelected: (pin: NearbyPlacePin) => void;
+}
+
+const NearbyPlacesBridge: React.FC<NearbyPlacesBridgeProps> = ({
+  center,
+  category,
+  searchQuery,
+  onSuggestionsChanged,
+  onNearbyPinsLoaded,
+  onSearchPinSelected,
+}) => {
+  const placesLib = useMapsLibrary('places') as unknown as MapsPlacesLibrary | null;
+  const sessionTokenRef = useRef<unknown>(null);
+
+  useEffect(() => {
+    if (!placesLib?.Place?.searchNearby || !category) {
+      if (!category) {
+        onNearbyPinsLoaded([], null);
+      }
+      return;
+    }
+
+    let cancelled = false;
+    const includedPrimaryTypes =
+      category === 'cafe' ? ['cafe', 'tea_house', 'restaurant'] : ['train_station', 'bus_station', 'taxi_stand'];
+
+    placesLib.Place.searchNearby({
+      fields: ['id', 'displayName', 'formattedAddress', 'location', 'rating', 'userRatingCount', 'businessStatus'],
+      locationRestriction: {
+        center: toLatLng(center),
+        radius: 1800,
+      },
+      includedPrimaryTypes,
+      maxResultCount: 6,
+      language: 'en',
+      internalUsageAttributionIds: INTERNAL_ATTRIBUTION_IDS,
+    })
+      .then((res) => {
+        if (cancelled) return;
+        const pins: NearbyPlacePin[] = (res.places || [])
+          .filter((p) => Boolean(p.location))
+          .map((p) => ({
+            id: p.id,
+            displayName: p.displayName || 'Darjeeling Stop',
+            formattedAddress: p.formattedAddress || 'Darjeeling, West Bengal',
+            position: {
+              lat: p.location!.lat(),
+              lng: p.location!.lng(),
+            },
+            rating: typeof p.rating === 'number' ? p.rating : undefined,
+            userRatingCount: typeof p.userRatingCount === 'number' ? p.userRatingCount : undefined,
+            businessStatus: p.businessStatus ? String(p.businessStatus) : undefined,
+            category,
+            attributions: p.attributions?.map((a) => ({
+              provider: a.provider ?? undefined,
+              providerURI: a.providerURI ?? undefined,
+            })),
+          }));
+        onNearbyPinsLoaded(
+          pins,
+          pins.length === 0 ? 'No matching nearby stops found within 1.8 km.' : null
+        );
+      })
+      .catch((err: unknown) => {
+        triggerQuotaNoticeIfNeeded(err);
+        if (!cancelled) {
+          onNearbyPinsLoaded([], 'Nearby search is currently unavailable.');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [placesLib, category, center.lat, center.lng, onNearbyPinsLoaded]);
+
+  useEffect(() => {
+    const trimmed = searchQuery.trim();
+    if (!placesLib?.AutocompleteSuggestion || !placesLib?.AutocompleteSessionToken || trimmed.length < 2) {
+      onSuggestionsChanged([]);
+      return;
+    }
+
+    let cancelled = false;
+    if (!sessionTokenRef.current) {
+      sessionTokenRef.current = new placesLib.AutocompleteSessionToken();
+    }
+
+    const timer = window.setTimeout(() => {
+      placesLib.AutocompleteSuggestion!.fetchAutocompleteSuggestions({
+        input: trimmed,
+        sessionToken: sessionTokenRef.current,
+        locationBias: toLatLng(center),
+        includedRegionCodes: ['IN'],
+        language: 'en',
+        internalUsageAttributionIds: INTERNAL_ATTRIBUTION_IDS,
+      })
+        .then((res) => {
+          if (cancelled) return;
+          const items = (res.suggestions || [])
+            .filter((s) => Boolean(s.placePrediction))
+            .slice(0, 5)
+            .map((s, idx) => ({
+              id: s.placePrediction!.placeId || `sug-${idx}`,
+              text: s.placePrediction!.text.text,
+              select: async () => {
+                try {
+                  const place = s.placePrediction!.toPlace();
+                  if (place.fetchFields) {
+                    await place.fetchFields({
+                      fields: ['id', 'displayName', 'formattedAddress', 'location', 'rating', 'userRatingCount'],
+                    });
+                  }
+                  sessionTokenRef.current = null;
+                  onSuggestionsChanged([]);
+                  if (place.location) {
+                    onSearchPinSelected({
+                      id: place.id,
+                      displayName: place.displayName || s.placePrediction!.text.text,
+                      formattedAddress: place.formattedAddress || 'Darjeeling, India',
+                      position: {
+                        lat: place.location.lat(),
+                        lng: place.location.lng(),
+                      },
+                      rating: typeof place.rating === 'number' ? place.rating : undefined,
+                      userRatingCount: typeof place.userRatingCount === 'number' ? place.userRatingCount : undefined,
+                      category: 'search',
+                      attributions: place.attributions?.map((a) => ({
+                        provider: a.provider ?? undefined,
+                        providerURI: a.providerURI ?? undefined,
+                      })),
+                    });
+                  }
+                } catch (err: unknown) {
+                  triggerQuotaNoticeIfNeeded(err);
+                }
+              },
+            }));
+          onSuggestionsChanged(items);
+        })
+        .catch((err: unknown) => {
+          triggerQuotaNoticeIfNeeded(err);
+          if (!cancelled) onSuggestionsChanged([]);
+        });
+    }, 240);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [placesLib, searchQuery, center.lat, center.lng, onSuggestionsChanged, onSearchPinSelected]);
 
   return null;
 };
@@ -249,9 +675,9 @@ const CheckpointMarker: React.FC<MarkerItemProps> = ({
   return (
     <AdvancedMarker
       ref={markerRef}
-      position={location.coords}
+      position={toLatLng(location.coords)}
       zIndex={selected ? 1000 : unlocked ? 500 : 100 + location.order}
-      title={location.name}
+      title={unlocked ? location.name : `Mystery Checkpoint #${location.order}`}
       onClick={() => {
         if (marker) {
           onSelect(location, marker);
@@ -268,7 +694,43 @@ const CheckpointMarker: React.FC<MarkerItemProps> = ({
         }`}
       >
         <span className="font-mono-tabular">#{location.order}</span>
-        {selected && <span className="max-w-[130px] truncate">{location.name}</span>}
+        {selected && (
+          <span className="max-w-[130px] truncate">
+            {unlocked ? location.name : 'Mystery Site'}
+          </span>
+        )}
+      </div>
+    </AdvancedMarker>
+  );
+};
+
+interface NearbyMarkerProps {
+  pin: NearbyPlacePin;
+  onSelect: (pin: NearbyPlacePin, marker: MapsAdvancedMarkerElement) => void;
+}
+
+const NearbyPlaceMarker: React.FC<NearbyMarkerProps> = ({ pin, onSelect }) => {
+  const [markerRef, marker] = useAdvancedMarkerRef();
+
+  return (
+    <AdvancedMarker
+      ref={markerRef}
+      position={pin.position}
+      zIndex={420}
+      title={pin.displayName}
+      onClick={() => {
+        if (marker) onSelect(pin, marker);
+      }}
+    >
+      <div className="flex items-center gap-1 px-2 py-1 rounded-md bg-white text-[#030712] border border-[#102E2A]/30 shadow-md text-[11px] font-semibold cursor-pointer">
+        {pin.category === 'cafe' ? (
+          <Coffee className="w-3 h-3 text-amber-600" />
+        ) : pin.category === 'transit' ? (
+          <TrainFront className="w-3 h-3 text-sky-600" />
+        ) : (
+          <Search className="w-3 h-3 text-emerald-600" />
+        )}
+        <span className="max-w-[110px] truncate">{pin.displayName}</span>
       </div>
     </AdvancedMarker>
   );
@@ -278,17 +740,22 @@ interface MapsInnerProps {
   locations: DestinationLocation[];
   selectedLocation: DestinationLocation;
   unlockedIds: Set<string>;
-  effectiveCoords: Coordinates;
+  effectiveCoords: LatLngPoint;
   showRoute: boolean;
-  travelMode: 'WALKING' | 'DRIVING';
-  mapType: 'roadmap' | 'hybrid';
+  travelMode: TravelModeOption;
+  mapType: MapLayerOption;
+  cameraCommand: CameraCommand | null;
+  nearbyCategory: NearbyCategory;
+  searchQuery: string;
+  nearbyPins: NearbyPlacePin[];
+  searchedPin: NearbyPlacePin | null;
   onSelectLocation: (id: string) => void;
-  onRouteComputed: (summary: {
-    distanceMeters: number;
-    durationMinutes: number;
-    travelMode: 'WALKING' | 'DRIVING';
-  } | null) => void;
+  onRouteState: (state: { loading: boolean; error: string | null }) => void;
+  onRouteComputed: (summary: RouteSummary | null) => void;
   onPlaceLoaded: (locId: string, info: PlaceEnrichment | null) => void;
+  onSuggestionsChanged: (items: Array<{ id: string; text: string; select: () => Promise<void> }>) => void;
+  onNearbyPinsLoaded: (pins: NearbyPlacePin[], statusMsg: string | null) => void;
+  onSearchPinSelected: (pin: NearbyPlacePin) => void;
   onFallbackRequested: () => void;
 }
 
@@ -300,15 +767,28 @@ const MapsInner: React.FC<MapsInnerProps> = ({
   showRoute,
   travelMode,
   mapType,
+  cameraCommand,
+  nearbyCategory,
+  searchQuery,
+  nearbyPins,
+  searchedPin,
   onSelectLocation,
+  onRouteState,
   onRouteComputed,
   onPlaceLoaded,
+  onSuggestionsChanged,
+  onNearbyPinsLoaded,
+  onSearchPinSelected,
   onFallbackRequested,
 }) => {
   const isLoaded = useApiIsLoaded();
   const status = useApiLoadingStatus();
   const [infoLoc, setInfoLoc] = useState<DestinationLocation | null>(null);
   const [infoMarker, setInfoMarker] = useState<MapsAdvancedMarkerElement | null>(null);
+  const [infoPin, setInfoPin] = useState<NearbyPlacePin | null>(null);
+  const [infoPinMarker, setInfoPinMarker] = useState<MapsAdvancedMarkerElement | null>(null);
+  const [explorerMarkerRef, explorerMarker] = useAdvancedMarkerRef();
+  const [explorerInfoOpen, setExplorerInfoOpen] = useState(false);
 
   useEffect(() => {
     if (status === APILoadingStatus.FAILED || status === APILoadingStatus.AUTH_FAILURE) {
@@ -319,10 +799,22 @@ const MapsInner: React.FC<MapsInnerProps> = ({
   const handleMarkerClick = useCallback(
     (loc: DestinationLocation, marker: MapsAdvancedMarkerElement) => {
       onSelectLocation(loc.id);
+      setInfoPin(null);
+      setExplorerInfoOpen(false);
       setInfoLoc(loc);
       setInfoMarker(marker);
     },
     [onSelectLocation]
+  );
+
+  const handleNearbyMarkerClick = useCallback(
+    (pin: NearbyPlacePin, marker: MapsAdvancedMarkerElement) => {
+      setInfoLoc(null);
+      setExplorerInfoOpen(false);
+      setInfoPin(pin);
+      setInfoPinMarker(marker);
+    },
+    []
   );
 
   if (!isLoaded && status !== APILoadingStatus.LOADING) {
@@ -331,8 +823,7 @@ const MapsInner: React.FC<MapsInnerProps> = ({
 
   return (
     <GoogleMap
-      defaultCenter={selectedLocation.coords}
-      center={selectedLocation.coords}
+      defaultCenter={toLatLng(selectedLocation.coords)}
       defaultZoom={13}
       mapId="DEMO_MAP_ID"
       mapTypeId={mapType}
@@ -340,9 +831,22 @@ const MapsInner: React.FC<MapsInnerProps> = ({
       disableDefaultUI={false}
       streetViewControl={false}
       fullscreenControl={false}
-      internalUsageAttributionIds={['gmp_mcp_codeassist_v1_aistudio']}
+      internalUsageAttributionIds={INTERNAL_ATTRIBUTION_IDS}
       className="w-full h-full"
     >
+      <MapViewportController
+        locations={locations}
+        selectedLocation={selectedLocation}
+        effectiveCoords={effectiveCoords}
+        cameraCommand={cameraCommand}
+      />
+
+      <CheckpointGeofenceCircle
+        center={toLatLng(selectedLocation.coords)}
+        radiusMeters={selectedLocation.checkpointRadiusMeters}
+        unlocked={unlockedIds.has(selectedLocation.id)}
+      />
+
       {locations.map((loc) => (
         <CheckpointMarker
           key={loc.id}
@@ -353,31 +857,105 @@ const MapsInner: React.FC<MapsInnerProps> = ({
         />
       ))}
 
+      {nearbyPins.map((pin) => (
+        <NearbyPlaceMarker key={pin.id} pin={pin} onSelect={handleNearbyMarkerClick} />
+      ))}
+
+      {searchedPin && (
+        <NearbyPlaceMarker
+          key={`searched-${searchedPin.id}`}
+          pin={searchedPin}
+          onSelect={handleNearbyMarkerClick}
+        />
+      )}
+
       {/* Live Explorer Position Marker */}
-      <AdvancedMarker position={effectiveCoords} zIndex={1200} title="Your Explorer Position">
-        <div className="flex items-center justify-center w-8 h-8 rounded-full bg-[#8B5CF6] border-2 border-[#F5F1E8] shadow-lg text-[#F5F1E8]">
+      <AdvancedMarker
+        ref={explorerMarkerRef}
+        position={effectiveCoords}
+        zIndex={1200}
+        title="Your Explorer Position"
+        onClick={() => {
+          setInfoLoc(null);
+          setInfoPin(null);
+          setExplorerInfoOpen(true);
+        }}
+      >
+        <div className="flex items-center justify-center w-8 h-8 rounded-full bg-[#8B5CF6] border-2 border-[#F5F1E8] shadow-lg text-[#F5F1E8] cursor-pointer">
           <Navigation className="w-4 h-4" />
         </div>
       </AdvancedMarker>
 
-      <PlaceLookupHelper selectedLocation={selectedLocation} onPlaceLoaded={onPlaceLoaded} />
+      {unlockedIds.has(selectedLocation.id) && (
+        <PlaceLookupHelper selectedLocation={selectedLocation} onPlaceLoaded={onPlaceLoaded} />
+      )}
+
+      <NearbyPlacesBridge
+        center={effectiveCoords}
+        category={nearbyCategory}
+        searchQuery={searchQuery}
+        onSuggestionsChanged={onSuggestionsChanged}
+        onNearbyPinsLoaded={onNearbyPinsLoaded}
+        onSearchPinSelected={onSearchPinSelected}
+      />
 
       {showRoute && (
         <RouteOverlay
           origin={effectiveCoords}
-          destination={selectedLocation.coords}
+          destination={toLatLng(selectedLocation.coords)}
           travelMode={travelMode}
+          onRouteState={onRouteState}
           onRouteComputed={onRouteComputed}
         />
       )}
 
       {infoLoc && infoMarker && (
         <InfoWindow anchor={infoMarker} onCloseClick={() => setInfoLoc(null)}>
-          <div className="p-1.5 text-[#030712] max-w-[220px]">
-            <p className="font-bold text-sm">{infoLoc.name}</p>
-            <p className="text-xs text-slate-600 mt-0.5">{infoLoc.subtitle}</p>
+          <div className="p-1.5 text-[#030712] max-w-[230px]">
+            <p className="font-bold text-sm">
+              {unlockedIds.has(infoLoc.id) ? infoLoc.name : `Mystery Checkpoint #${infoLoc.order}`}
+            </p>
+            <p className="text-xs text-slate-600 mt-0.5">
+              {unlockedIds.has(infoLoc.id)
+                ? infoLoc.subtitle
+                : 'Solve the riddle & submit a location photo to reveal'}
+            </p>
             <p className="text-xs font-medium text-emerald-700 mt-1">
-              {infoLoc.elevationMeters} m · +{infoLoc.baseXp} XP
+              {infoLoc.elevationMeters} m · +{infoLoc.baseXp} XP · {infoLoc.checkpointRadiusMeters}m zone
+            </p>
+          </div>
+        </InfoWindow>
+      )}
+
+      {infoPin && infoPinMarker && (
+        <InfoWindow anchor={infoPinMarker} onCloseClick={() => setInfoPin(null)}>
+          <div className="p-1.5 text-[#030712] max-w-[230px] space-y-1">
+            <p className="font-bold text-sm">{infoPin.displayName}</p>
+            <p className="text-xs text-slate-600">{infoPin.formattedAddress}</p>
+            {infoPin.rating !== undefined && (
+              <p className="text-xs font-semibold text-amber-600">
+                ★ {infoPin.rating.toFixed(1)}
+                {infoPin.userRatingCount ? ` (${infoPin.userRatingCount.toLocaleString()})` : ''}
+              </p>
+            )}
+            {infoPin.attributions && infoPin.attributions.length > 0 && (
+              <p className="text-[10px] text-slate-500">
+                Source: {infoPin.attributions.map((a) => a.provider).filter(Boolean).join(', ')}
+              </p>
+            )}
+          </div>
+        </InfoWindow>
+      )}
+
+      {explorerInfoOpen && explorerMarker && (
+        <InfoWindow anchor={explorerMarker} onCloseClick={() => setExplorerInfoOpen(false)}>
+          <div className="p-1.5 text-[#030712] max-w-[220px]">
+            <p className="font-bold text-sm">Your Explorer Position</p>
+            <p className="text-xs text-slate-600 mt-0.5 font-mono">
+              {effectiveCoords.lat.toFixed(4)}° N, {effectiveCoords.lng.toFixed(4)}° E
+            </p>
+            <p className="text-xs text-violet-700 font-medium mt-1">
+              {formatDistance(calculateDistanceMeters(effectiveCoords, selectedLocation.coords))} from selected target
             </p>
           </div>
         </InfoWindow>
@@ -396,6 +974,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
     selectedLocationId,
     selectLocation,
     stamps,
+    solvedRiddleIds,
     playerCoords,
     demoGpsOverride,
     gpsError,
@@ -404,29 +983,47 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
     setDemoGpsOverride,
   } = useQuestStore();
 
-  const [mapType, setMapType] = useState<'roadmap' | 'hybrid'>('roadmap');
+  const [mapType, setMapType] = useState<MapLayerOption>('terrain');
   const [showRoute, setShowRoute] = useState(false);
-  const [travelMode, setTravelMode] = useState<'WALKING' | 'DRIVING'>('WALKING');
-  const [routeSummary, setRouteSummary] = useState<{
-    distanceMeters: number;
-    durationMinutes: number;
-    travelMode: 'WALKING' | 'DRIVING';
-  } | null>(null);
+  const [travelMode, setTravelMode] = useState<TravelModeOption>('WALKING');
+  const [routeSummary, setRouteSummary] = useState<RouteSummary | null>(null);
+  const [routeState, setRouteState] = useState<{ loading: boolean; error: string | null }>({
+    loading: false,
+    error: null,
+  });
+  const [stepsExpanded, setStepsExpanded] = useState(false);
   const [placeDetailsById, setPlaceDetailsById] = useState<Record<string, PlaceEnrichment | null>>({});
   const [useFallbackMap, setUseFallbackMap] = useState(!MAPS_API_KEY || quotaExceeded);
   const [locationConsentGiven, setLocationConsentGiven] = useState(false);
   const [remoteToolsOpen, setRemoteToolsOpen] = useState(false);
+  const [explorePanelOpen, setExplorePanelOpen] = useState(false);
+  const [nearbyCategory, setNearbyCategory] = useState<NearbyCategory>(null);
+  const [nearbyPins, setNearbyPins] = useState<NearbyPlacePin[]>([]);
+  const [nearbyStatus, setNearbyStatus] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchSuggestions, setSearchSuggestions] = useState<
+    Array<{ id: string; text: string; select: () => Promise<void> }>
+  >([]);
+  const [searchedPin, setSearchedPin] = useState<NearbyPlacePin | null>(null);
+  const [cameraCommand, setCameraCommand] = useState<CameraCommand | null>(null);
 
   const selectedLocation = useMemo(
     () => locations.find((l) => l.id === selectedLocationId) || locations[0],
     [locations, selectedLocationId]
   );
   const unlockedIds = useMemo(() => new Set(stamps.map((s) => s.locationId)), [stamps]);
+  const isSelectedUnlocked = unlockedIds.has(selectedLocation.id);
+  const isSelectedRiddleSolved = solvedRiddleIds.includes(selectedLocation.id);
+  const displaySelectedName = isSelectedUnlocked
+    ? selectedLocation.name
+    : `Mystery Checkpoint #${selectedLocation.order}`;
 
-  // Effective explorer coordinates: Remote Preview Override -> Live GPS -> Darjeeling Center
-  const effectiveCoords: Coordinates = demoGpsOverride || playerCoords || DARJEELING_CENTER;
+  const effectiveCoords = useMemo<LatLngPoint>(
+    () => toLatLng(demoGpsOverride || playerCoords || DARJEELING_CENTER),
+    [demoGpsOverride, playerCoords]
+  );
   const directDistance = calculateDistanceMeters(effectiveCoords, selectedLocation.coords);
-  const selectedPlaceInfo = placeDetailsById[selectedLocation.id] || null;
+  const selectedPlaceInfo = isSelectedUnlocked ? placeDetailsById[selectedLocation.id] || null : null;
 
   useEffect(() => {
     if (quotaExceeded) setUseFallbackMap(true);
@@ -458,7 +1055,12 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
     return () => navigator.geolocation.clearWatch(watchId);
   }, [locationConsentGiven, setPlayerCoords]);
 
-  const handleEnableGps = () => {
+  const handleToggleGps = () => {
+    if (locationConsentGiven) {
+      setLocationConsentGiven(false);
+      setPlayerCoords(null, null);
+      return;
+    }
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       setPlayerCoords(null, 'Geolocation is unsupported in this browser.');
       return;
@@ -477,7 +1079,37 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
     setPlaceDetailsById((prev) => ({ ...prev, [locId]: info }));
   }, []);
 
-  const googleMapsDirectionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${selectedLocation.coords.lat},${selectedLocation.coords.lng}&travelmode=${travelMode.toLowerCase()}`;
+  const handleNearbyLoaded = useCallback((pins: NearbyPlacePin[], statusMsg: string | null) => {
+    setNearbyPins(pins);
+    setNearbyStatus(statusMsg);
+  }, []);
+
+  const handleSearchPinSelected = useCallback((pin: NearbyPlacePin) => {
+    setSearchedPin(pin);
+    setSearchQuery(pin.displayName);
+    setCameraCommand({ type: 'point', point: pin.position, nonce: Date.now() });
+  }, []);
+
+  const issueCameraCommand = (type: CameraCommand['type']) => {
+    setCameraCommand({ type, nonce: Date.now() });
+  };
+
+  const cycleMapType = () => {
+    setMapType((prev) => (prev === 'terrain' ? 'hybrid' : prev === 'hybrid' ? 'roadmap' : 'terrain'));
+  };
+
+  const googleMapsDirectionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${selectedLocation.coords.lat},${selectedLocation.coords.lng}&travelmode=${travelMode === 'TWO_WHEELER' ? 'two-wheeler' : travelMode.toLowerCase()}`;
+
+  const explorerSvgX = Math.max(
+    36,
+    Math.min(764, ((effectiveCoords.lng - 88.228) / (88.29 - 88.228)) * 700 + 50)
+  );
+  const explorerSvgY = Math.max(
+    28,
+    Math.min(392, (1 - (effectiveCoords.lat - 26.99) / (27.055 - 26.99)) * 340 + 35)
+  );
+  const targetSvgX = ((selectedLocation.coords.lng - 88.228) / (88.29 - 88.228)) * 700 + 50;
+  const targetSvgY = (1 - (selectedLocation.coords.lat - 26.99) / (27.055 - 26.99)) * 340 + 35;
 
   return (
     <div className="rounded-xl border border-[#102E2A]/20 dark:border-white/10 bg-white dark:bg-[#0B1416] overflow-hidden">
@@ -509,7 +1141,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
               Darjeeling Expedition Map
             </h3>
             <p className="text-xs text-[#102E2A]/75 dark:text-[#F5F1E8]/65 font-mono-tabular">
-              Target: {selectedLocation.name} · {formatDistance(directDistance)} away
+              Target: {displaySelectedName} · {formatDistance(directDistance)} away
               {playerCoords?.accuracyMeters ? ` · GPS ±${playerCoords.accuracyMeters}m` : ''}
             </p>
           </div>
@@ -518,20 +1150,29 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handleEnableGps}
+            onClick={handleToggleGps}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
-              playerCoords
+              playerCoords || locationConsentGiven
                 ? 'bg-[#10B981]/15 text-[#10B981] border-[#10B981]/35'
                 : 'border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10'
             }`}
           >
             <LocateFixed className="w-3.5 h-3.5 text-[#10B981]" />
-            {playerCoords ? 'GPS Locked' : locationConsentGiven ? 'GPS Active' : 'Enable Live GPS'}
+            {playerCoords ? 'GPS Locked (Stop)' : locationConsentGiven ? 'GPS Active (Stop)' : 'Enable Live GPS'}
           </button>
 
           <button
             type="button"
-            onClick={() => setShowRoute((prev) => !prev)}
+            onClick={() => {
+              setShowRoute((prev) => {
+                if (prev) {
+                  setRouteSummary(null);
+                  setRouteState({ loading: false, error: null });
+                  setStepsExpanded(false);
+                }
+                return !prev;
+              });
+            }}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
               showRoute
                 ? 'bg-[#FFB800] text-[#030712] border-[#FFB800]'
@@ -558,6 +1199,18 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
               </button>
               <button
                 type="button"
+                onClick={() => setTravelMode('TWO_WHEELER')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 font-medium ${
+                  travelMode === 'TWO_WHEELER'
+                    ? 'bg-[#102E2A] text-[#F5F1E8]'
+                    : 'hover:bg-black/5 dark:hover:bg-white/5'
+                }`}
+              >
+                <Bike className="w-3.5 h-3.5" />
+                2-Whl
+              </button>
+              <button
+                type="button"
                 onClick={() => setTravelMode('DRIVING')}
                 className={`inline-flex items-center gap-1 px-2.5 py-1.5 font-medium ${
                   travelMode === 'DRIVING'
@@ -572,23 +1225,62 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
           )}
 
           {!useFallbackMap && (
-            <button
-              type="button"
-              onClick={() => setMapType((m) => (m === 'roadmap' ? 'hybrid' : 'roadmap'))}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10 transition-colors whitespace-nowrap shrink-0"
-            >
-              {mapType === 'roadmap' ? (
-                <>
-                  <Satellite className="w-3.5 h-3.5" />
-                  Satellite
-                </>
-              ) : (
-                <>
-                  <Layers className="w-3.5 h-3.5" />
-                  Terrain
-                </>
-              )}
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={cycleMapType}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10 transition-colors whitespace-nowrap shrink-0"
+              >
+                {mapType === 'terrain' ? (
+                  <>
+                    <Mountain className="w-3.5 h-3.5 text-[#10B981]" />
+                    Terrain
+                  </>
+                ) : mapType === 'hybrid' ? (
+                  <>
+                    <Satellite className="w-3.5 h-3.5 text-[#FFB800]" />
+                    Satellite
+                  </>
+                ) : (
+                  <>
+                    <Layers className="w-3.5 h-3.5" />
+                    Roadmap
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setExplorePanelOpen((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                  explorePanelOpen || nearbyCategory || searchedPin
+                    ? 'bg-[#102E2A] text-[#F5F1E8] border-[#102E2A]'
+                    : 'border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10'
+                }`}
+              >
+                <Search className="w-3.5 h-3.5 text-[#FFB800]" />
+                Explore Stops
+              </button>
+
+              <button
+                type="button"
+                onClick={() => issueCameraCommand('fit-all')}
+                title="Fit all checkpoints in view"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Maximize2 className="w-3.5 h-3.5" />
+                Fit All
+              </button>
+
+              <button
+                type="button"
+                onClick={() => issueCameraCommand('target')}
+                title="Center on target checkpoint"
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Crosshair className="w-3.5 h-3.5 text-[#FFB800]" />
+              </button>
+            </>
           )}
 
           <button
@@ -602,11 +1294,98 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
         </div>
       </div>
 
+      {/* Collapsible Explore Stops & Place Search Drawer */}
+      {!useFallbackMap && explorePanelOpen && (
+        <div className="px-4 py-3 text-xs bg-[#F5F1E8]/70 dark:bg-[#081012] border-b border-[#102E2A]/15 dark:border-white/10 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="relative flex-1 min-w-[220px]">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#030712]/50 dark:text-[#F5F1E8]/50" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search Darjeeling streets, tea shops, or train stations..."
+                className="w-full pl-8 pr-8 py-1.5 rounded-lg border border-[#102E2A]/20 dark:border-white/15 bg-white dark:bg-[#0B1416] text-xs outline-none focus:border-[#FFB800]"
+              />
+              {(searchQuery || searchedPin) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setSearchSuggestions([]);
+                    setSearchedPin(null);
+                  }}
+                  aria-label="Clear place search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#030712]/50 dark:text-[#F5F1E8]/50 hover:text-[#FFB800]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+
+              {searchSuggestions.length > 0 && (
+                <ul className="absolute z-30 left-0 right-0 mt-1 rounded-lg border border-[#102E2A]/20 dark:border-white/15 bg-white dark:bg-[#0B1416] shadow-xl divide-y divide-[#102E2A]/10 dark:divide-white/10">
+                  {searchSuggestions.map((s) => (
+                    <li key={s.id}>
+                      <button
+                        type="button"
+                        onClick={() => void s.select()}
+                        className="w-full text-left px-3 py-2 text-xs hover:bg-[#FFB800]/15 transition-colors"
+                      >
+                        {s.text}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setNearbyCategory((prev) => (prev === 'cafe' ? null : 'cafe'))}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-medium transition-colors ${
+                  nearbyCategory === 'cafe'
+                    ? 'bg-amber-500 text-[#030712] border-amber-500'
+                    : 'border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5'
+                }`}
+              >
+                <Coffee className="w-3.5 h-3.5" />
+                Nearby Tea & Cafes
+              </button>
+              <button
+                type="button"
+                onClick={() => setNearbyCategory((prev) => (prev === 'transit' ? null : 'transit'))}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border font-medium transition-colors ${
+                  nearbyCategory === 'transit'
+                    ? 'bg-sky-500 text-white border-sky-500'
+                    : 'border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5'
+                }`}
+              >
+                <TrainFront className="w-3.5 h-3.5" />
+                Nearby Transit
+              </button>
+              <button
+                type="button"
+                onClick={() => issueCameraCommand('explorer')}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#8B5CF6]/40 text-[#8B5CF6] font-medium hover:bg-[#8B5CF6]/10"
+              >
+                <Navigation className="w-3 h-3" />
+                My Position
+              </button>
+            </div>
+          </div>
+
+          {nearbyStatus && (
+            <p className="text-[11px] text-[#030712]/70 dark:text-[#F5F1E8]/70">{nearbyStatus}</p>
+          )}
+        </div>
+      )}
+
       {/* Collapsible Remote Explorer GPS Preview Drawer */}
       {remoteToolsOpen && (
         <div className="px-4 py-2.5 text-xs bg-[#8B5CF6]/10 border-b border-[#8B5CF6]/25 flex flex-wrap items-center justify-between gap-3">
           <span className="text-[#030712]/80 dark:text-[#F5F1E8]/85">
-            Exploring away from Darjeeling? Simulate standing at <strong>{selectedLocation.name}</strong> to preview geofenced check-ins.
+            Exploring away from Darjeeling? Simulate standing at <strong>{displaySelectedName}</strong> to preview geofenced check-ins.
           </span>
           <div className="flex items-center gap-2">
             <button
@@ -634,7 +1413,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
         <div className="px-4 py-2 text-xs bg-[#102E2A]/10 dark:bg-[#102E2A]/60 text-[#030712] dark:text-[#F5F1E8]/85 flex items-center justify-between gap-3 border-b border-white/10">
           <span>
             {demoGpsOverride
-              ? `Remote preview active · Positioned ${directDistance}m from ${selectedLocation.name}.`
+              ? `Remote preview active · Positioned ${directDistance}m from ${displaySelectedName}.`
               : gpsError}
           </span>
           {demoGpsOverride && (
@@ -650,7 +1429,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
       )}
 
       {/* Explicit sized Map Viewport */}
-      <div className="relative w-full h-[420px] lg:h-[490px] bg-[#0B1416]">
+      <div className="relative w-full h-[440px] lg:h-[520px] bg-[#0B1416]">
         {!useFallbackMap && MAPS_API_KEY ? (
           <APIProvider
             apiKey={MAPS_API_KEY}
@@ -666,9 +1445,18 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
               showRoute={showRoute}
               travelMode={travelMode}
               mapType={mapType}
+              cameraCommand={cameraCommand}
+              nearbyCategory={nearbyCategory}
+              searchQuery={searchQuery}
+              nearbyPins={nearbyPins}
+              searchedPin={searchedPin}
               onSelectLocation={selectLocation}
+              onRouteState={setRouteState}
               onRouteComputed={setRouteSummary}
               onPlaceLoaded={handlePlaceLoaded}
+              onSuggestionsChanged={setSearchSuggestions}
+              onNearbyPinsLoaded={handleNearbyLoaded}
+              onSearchPinSelected={handleSearchPinSelected}
               onFallbackRequested={() => setUseFallbackMap(true)}
             />
           </APIProvider>
@@ -690,7 +1478,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
 
             <svg
               viewBox="0 0 800 420"
-              className="w-full h-[310px]"
+              className="w-full h-[330px]"
               role="img"
               aria-label="Interactive Darjeeling checkpoint map"
             >
@@ -698,10 +1486,34 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                 d="M40 340 Q220 270 380 230 T750 100"
                 fill="none"
                 stroke="#FFB800"
-                strokeOpacity="0.3"
+                strokeOpacity="0.28"
                 strokeWidth="3"
                 strokeDasharray="8 6"
               />
+
+              {showRoute && (
+                <line
+                  x1={explorerSvgX}
+                  y1={explorerSvgY}
+                  x2={targetSvgX}
+                  y2={targetSvgY}
+                  stroke="#FFB800"
+                  strokeWidth="2.5"
+                  strokeDasharray="6 4"
+                />
+              )}
+
+              <circle
+                cx={targetSvgX}
+                cy={targetSvgY}
+                r="26"
+                fill={isSelectedUnlocked ? '#10B981' : '#FFB800'}
+                fillOpacity="0.14"
+                stroke={isSelectedUnlocked ? '#10B981' : '#FFB800'}
+                strokeOpacity="0.55"
+                strokeDasharray="4 3"
+              />
+
               {locations.map((loc) => {
                 const x = ((loc.coords.lng - 88.228) / (88.29 - 88.228)) * 700 + 50;
                 const y = (1 - (loc.coords.lat - 26.99) / (27.055 - 26.99)) * 340 + 35;
@@ -736,15 +1548,25 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                       fill="#F5F1E8"
                       opacity="0.9"
                     >
-                      {loc.name.split(' ').slice(0, 2).join(' ')}
+                      {isUnlocked
+                        ? loc.name.split(' ').slice(0, 2).join(' ')
+                        : `Mystery #${loc.order}`}
                     </text>
                   </g>
                 );
               })}
+
+              {/* Explorer Position Indicator */}
+              <g transform={`translate(${explorerSvgX}, ${explorerSvgY})`}>
+                <circle r="10" fill="#8B5CF6" stroke="#F5F1E8" strokeWidth="2" />
+                <text y="-14" textAnchor="middle" fontSize="9" fontWeight="700" fill="#C4B5FD">
+                  You
+                </text>
+              </g>
             </svg>
 
             <div className="flex items-center justify-between text-xs text-[#F5F1E8]/80">
-              <span>Click any numbered checkpoint pin to focus its riddle and coordinates.</span>
+              <span>Click any numbered checkpoint pin to focus its riddle and geofence zone.</span>
               <a
                 href={googleMapsDirectionsUrl}
                 target="_blank"
@@ -758,7 +1580,46 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
         )}
       </div>
 
-      {/* Live Google Places Enrichment Strip */}
+      {/* Route Status / Expandable Turn-by-Turn Steps */}
+      {showRoute && (routeState.loading || routeState.error || (routeSummary && routeSummary.steps.length > 0)) && (
+        <div className="px-4 py-2.5 bg-[#102E2A]/6 dark:bg-white/[0.03] border-t border-[#102E2A]/15 dark:border-white/10 text-xs space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[#030712]/80 dark:text-[#F5F1E8]/80">
+              {routeState.loading
+                ? 'Calculating mountain route...'
+                : routeState.error
+                  ? routeState.error
+                  : `${routeSummary?.steps.length ?? 0} route steps computed`}
+            </span>
+            {routeSummary && routeSummary.steps.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setStepsExpanded((prev) => !prev)}
+                className="inline-flex items-center gap-1 text-[#FFB800] font-semibold hover:underline"
+              >
+                {stepsExpanded ? 'Hide Steps' : 'View Turn-by-Turn Steps'}
+                {stepsExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </button>
+            )}
+          </div>
+          {stepsExpanded && routeSummary && routeSummary.steps.length > 0 && (
+            <ol className="max-h-40 overflow-y-auto space-y-1.5 pr-1 text-[11px] text-[#030712]/80 dark:text-[#F5F1E8]/80 list-decimal list-inside">
+              {routeSummary.steps.map((step, idx) => (
+                <li key={idx} className="leading-relaxed">
+                  <span>{step.instructions}</span>
+                  {(step.distanceText || step.durationText) && (
+                    <span className="ml-1.5 font-mono-tabular text-[#10B981]">
+                      ({[step.distanceText, step.durationText].filter(Boolean).join(' · ')})
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
+
+      {/* Live Google Places Enrichment Strip (Unlocked Checkpoints Only) */}
       {selectedPlaceInfo && (
         <div className="px-4 py-2.5 bg-[#102E2A]/8 dark:bg-white/5 border-t border-[#102E2A]/15 dark:border-white/10 text-xs flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-3 min-w-0">
@@ -788,12 +1649,19 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-[#F5F1E8]/60 dark:bg-[#081012] border-t border-[#102E2A]/15 dark:border-white/10 text-xs">
         <div className="flex flex-wrap items-center gap-4 text-[#030712]/80 dark:text-[#F5F1E8]/80 font-mono-tabular">
           <span>
-            Coords: {selectedLocation.coords.lat.toFixed(4)}° N, {selectedLocation.coords.lng.toFixed(4)}° E
+            {isSelectedUnlocked || isSelectedRiddleSolved
+              ? `Coords: ${selectedLocation.coords.lat.toFixed(4)}° N, ${selectedLocation.coords.lng.toFixed(4)}° E`
+              : 'Coords: Hidden Mystery Zone'}
           </span>
           <span>Radius: {selectedLocation.checkpointRadiusMeters} m</span>
           {routeSummary && (
             <span className="text-[#10B981] font-semibold">
-              {routeSummary.travelMode === 'WALKING' ? 'Walking' : 'Driving'} Route:{' '}
+              {routeSummary.travelMode === 'WALKING'
+                ? 'Walking'
+                : routeSummary.travelMode === 'TWO_WHEELER'
+                  ? '2-Wheeler'
+                  : 'Driving'}{' '}
+              {routeSummary.fallbackDirect ? 'Estimate' : 'Route'}:{' '}
               {formatDistance(routeSummary.distanceMeters)} · ~{routeSummary.durationMinutes} min
             </span>
           )}
@@ -805,7 +1673,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
           className="inline-flex items-center gap-1.5 font-semibold text-[#102E2A] dark:text-[#FFB800] hover:underline"
         >
           <Navigation className="w-3.5 h-3.5" />
-          Turn-by-Turn Directions
+          {isSelectedUnlocked || isSelectedRiddleSolved ? 'Turn-by-Turn Directions' : 'Navigate to Mystery Zone'}
         </a>
       </div>
     </div>

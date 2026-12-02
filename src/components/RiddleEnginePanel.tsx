@@ -1,38 +1,33 @@
 import React, { useMemo, useState } from 'react';
-import {
-  CheckCircle2,
-  Download,
-  HelpCircle,
-  KeyRound,
-  Languages,
-  QrCode,
-  Send,
-  Sparkles,
-  Wand2,
-} from 'lucide-react';
+import { Camera, CheckCircle2, Download, HelpCircle, KeyRound, Languages, QrCode, Send, Sparkles, Wand2 } from 'lucide-react';
 import { useQuestStore } from '../store/questStore';
 import { DifficultyLevel, LanguageCode } from '../types/quest';
 import { playClickChime, playTreasureFanfare } from '../utils/soundEffects';
 
 interface RiddleEnginePanelProps {
+  onOpenPhotoScanner?: () => void;
   onOpenQrScanner?: () => void;
 }
 
-export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({ onOpenQrScanner }) => {
+export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
+  onOpenPhotoScanner,
+  onOpenQrScanner,
+}) => {
   const {
     player,
     locations,
     selectedLocationId,
     activeRiddle,
+    solvedRiddleIds,
     stamps,
     playerCoords,
     demoGpsOverride,
     soundMuted,
     offlineCluesSaved,
     setActiveRiddle,
+    markRiddleSolved,
     revealHint,
     updateAdventureSettings,
-    unlockCheckpoint,
     completeDailyChallenge,
     saveOfflineClues,
     refreshSuspiciousLogs,
@@ -55,6 +50,7 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({ onOpenQrSc
   );
 
   const isUnlocked = stamps.some((s) => s.locationId === selectedLocation.id);
+  const isRiddleSolved = solvedRiddleIds.includes(selectedLocation.id);
   const currentDifficulty: DifficultyLevel = player?.difficulty || 'Explorer';
   const currentLanguage: LanguageCode = player?.language || 'en';
   const effectiveCoords = demoGpsOverride || playerCoords;
@@ -180,24 +176,15 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({ onOpenQrSc
         return;
       }
 
-      if (!data.gpsVerified) {
-        setStatusFeedback({ type: 'info', message: data.feedback });
-        return;
-      }
-
-      unlockCheckpoint({
-        location: selectedLocation,
-        xpAwarded: data.xpAwarded,
-        stampCode: data.stampCode,
-        historyExplanation: data.historyExplanation,
-        method: 'riddle+gps',
-      });
+      markRiddleSolved(selectedLocation.id);
       completeDailyChallenge('riddle');
       playTreasureFanfare(soundMuted);
       setAnswerInput('');
       setStatusFeedback({
         type: 'success',
-        message: `${data.feedback} Earned +${data.xpAwarded} XP!`,
+        message:
+          data.feedback ||
+          'Riddle decoded! Visit the location and submit a photo via Verify Location to claim your XP credit.',
       });
     } catch {
       setStatusFeedback({
@@ -226,18 +213,13 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({ onOpenQrSc
       });
       const data = await res.json();
       if (res.ok && data.verified) {
-        unlockCheckpoint({
-          location: selectedLocation,
-          xpAwarded: selectedLocation.baseXp,
-          stampCode: data.stampCode,
-          historyExplanation: data.historyExplanation,
-          method: 'qr',
-        });
-        playTreasureFanfare(soundMuted);
+        markRiddleSolved(selectedLocation.id);
+        playClickChime(soundMuted);
         setQrInput('');
         setStatusFeedback({
-          type: 'success',
-          message: `QR Checkpoint verified for ${selectedLocation.name}!`,
+          type: 'info',
+          message:
+            'Checkpoint QR confirmed! Now submit a photo of the location via Verify Location to claim your XP credit.',
         });
       } else {
         setStatusFeedback({
@@ -255,10 +237,12 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({ onOpenQrSc
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs font-medium text-[#FFB800]">
-            Checkpoint #{selectedLocation.order} · {selectedLocation.elevationMeters} m
+            Riddle #{selectedLocation.order} · {selectedLocation.elevationMeters} m
           </p>
           <h3 className="text-lg font-bold text-[#030712] dark:text-[#F5F1E8]">
-            {isUnlocked ? `${selectedLocation.name} (Unlocked)` : 'Active AI Riddle Challenge'}
+            {isUnlocked
+              ? `${selectedLocation.name} (Unlocked)`
+              : `Mystery Riddle #${selectedLocation.order}`}
           </h3>
         </div>
 
@@ -369,29 +353,51 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({ onOpenQrSc
         )}
       </div>
 
-      {/* Answer Submission Form */}
+      {/* Answer Submission & Verify Location CTA */}
       {!isUnlocked ? (
-        <form onSubmit={handleSubmitAnswer} className="flex flex-col sm:flex-row gap-2">
-          <label htmlFor="riddle-answer-input" className="sr-only">
-            Enter Darjeeling landmark answer
-          </label>
-          <input
-            id="riddle-answer-input"
-            type="text"
-            value={answerInput}
-            onChange={(e) => setAnswerInput(e.target.value)}
-            placeholder="Name the Darjeeling landmark (e.g. Batasia Loop)"
-            className="flex-1 px-3.5 py-2.5 rounded-lg border border-[#102E2A]/25 dark:border-white/15 bg-white dark:bg-[#030712] text-sm focus:outline-none focus:ring-2 focus:ring-[#FFB800]"
-          />
-          <button
-            type="submit"
-            disabled={verifying}
-            className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#10B981] text-[#030712] font-semibold text-sm hover:bg-[#0ea572] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
-          >
-            <Send className="w-4 h-4" />
-            {verifying ? 'Verifying...' : 'Decode & Unlock'}
-          </button>
-        </form>
+        <div className="space-y-3">
+          {!isRiddleSolved ? (
+            <form onSubmit={handleSubmitAnswer} className="flex flex-col sm:flex-row gap-2">
+              <label htmlFor="riddle-answer-input" className="sr-only">
+                Guess the mystery landmark
+              </label>
+              <input
+                id="riddle-answer-input"
+                type="text"
+                value={answerInput}
+                onChange={(e) => setAnswerInput(e.target.value)}
+                placeholder="Guess the mystery landmark..."
+                className="flex-1 px-3.5 py-2.5 rounded-lg border border-[#102E2A]/25 dark:border-white/15 bg-white dark:bg-[#030712] text-sm focus:outline-none focus:ring-2 focus:ring-[#FFB800]"
+              />
+              <button
+                type="submit"
+                disabled={verifying}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#102E2A] text-[#F5F1E8] dark:bg-white/15 font-semibold text-sm hover:opacity-90 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
+              >
+                <Send className="w-4 h-4 text-[#FFB800]" />
+                {verifying ? 'Checking...' : 'Decode Riddle'}
+              </button>
+            </form>
+          ) : (
+            <div className="p-3 rounded-lg bg-[#10B981]/12 border border-[#10B981]/30 text-xs text-[#10B981] font-medium flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>
+                Riddle decoded! Visit the location and submit a photo below to earn +{selectedLocation.baseXp} Base XP credit.
+              </span>
+            </div>
+          )}
+
+          {onOpenPhotoScanner && (
+            <button
+              type="button"
+              onClick={onOpenPhotoScanner}
+              className="w-full py-3 px-5 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-sm hover:bg-[#e5a600] transition-colors inline-flex items-center justify-center gap-2 shadow-sm"
+            >
+              <Camera className="w-4 h-4" />
+              Verify Location
+            </button>
+          )}
+        </div>
       ) : (
         <div className="p-3.5 rounded-lg bg-[#10B981]/15 border border-[#10B981]/30 flex items-start gap-2.5 text-sm">
           <CheckCircle2 className="w-5 h-5 text-[#10B981] shrink-0 mt-0.5" />

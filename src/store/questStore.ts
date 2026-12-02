@@ -54,6 +54,7 @@ interface QuestStoreState {
   locations: DestinationLocation[];
   selectedLocationId: string;
   activeRiddle: ActiveRiddleState | null;
+  solvedRiddleIds: string[];
   stamps: PassportStamp[];
   dailyChallenges: DailyChallenge[];
   leaderboard: LeaderboardEntry[];
@@ -92,6 +93,7 @@ interface QuestStoreState {
 
   selectLocation: (locationId: string) => void;
   setActiveRiddle: (riddle: ActiveRiddleState) => void;
+  markRiddleSolved: (locationId: string) => void;
   revealHint: (hintText: string) => void;
 
   setPlayerCoords: (coords: Coordinates | null, error?: string | null) => void;
@@ -162,6 +164,7 @@ export const useQuestStore = create<QuestStoreState>()(
       locations: DARJEELING_LOCATIONS,
       selectedLocationId: DARJEELING_LOCATIONS[1].id,
       activeRiddle: buildDefaultRiddle(DARJEELING_LOCATIONS[1], 'Explorer', 'en'),
+      solvedRiddleIds: [],
       stamps: [],
       dailyChallenges: INITIAL_DAILY_CHALLENGES,
       leaderboard: [],
@@ -285,6 +288,7 @@ export const useQuestStore = create<QuestStoreState>()(
           player: null,
           activeView: 'home',
           stamps: [],
+          solvedRiddleIds: [],
           team: null,
           demoGpsOverride: null,
         }),
@@ -424,6 +428,13 @@ export const useQuestStore = create<QuestStoreState>()(
         }),
 
       setActiveRiddle: (activeRiddle) => set({ activeRiddle }),
+
+      markRiddleSolved: (locationId) =>
+        set((state) => ({
+          solvedRiddleIds: state.solvedRiddleIds.includes(locationId)
+            ? state.solvedRiddleIds
+            : [...state.solvedRiddleIds, locationId],
+        })),
 
       revealHint: (hintText) =>
         set((state) => {
@@ -644,6 +655,7 @@ export const useQuestStore = create<QuestStoreState>()(
       resetDemoProgress: () =>
         set({
           stamps: [],
+          solvedRiddleIds: [],
           dailyChallenges: INITIAL_DAILY_CHALLENGES,
           demoGpsOverride: null,
           lastTreasureUnlock: null,
@@ -685,6 +697,7 @@ export const useQuestStore = create<QuestStoreState>()(
         offlineCluesSaved: state.offlineCluesSaved,
         player: state.player,
         stamps: state.stamps,
+        solvedRiddleIds: state.solvedRiddleIds,
         dailyChallenges: state.dailyChallenges,
         team: state.team,
         locations: state.locations,

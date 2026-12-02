@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Mountain } from 'lucide-react';
+import { HelpCircle, Lock, Mountain } from 'lucide-react';
 import { DestinationLocation } from '../types/quest';
 
 interface LocationArtworkProps {
   location: DestinationLocation;
+  revealed?: boolean;
   className?: string;
 }
 
@@ -22,9 +23,62 @@ const VARIANT_PALETTES: Record<
   rock_garden: { bg: 'from-[#13382C] via-[#0E2421] to-[#030712]', accent: '#10B981', ridge: '#1E5242' },
 };
 
-export const LocationArtwork: React.FC<LocationArtworkProps> = ({ location, className = '' }) => {
+export const LocationArtwork: React.FC<LocationArtworkProps> = ({
+  location,
+  revealed = true,
+  className = '',
+}) => {
   const [imgFailed, setImgFailed] = useState(false);
   const palette = VARIANT_PALETTES[location.artworkVariant];
+
+  if (!revealed) {
+    return (
+      <div
+        className={`relative w-full h-full overflow-hidden bg-gradient-to-br from-[#102E2A] via-[#0B1416] to-[#030712] flex flex-col justify-between p-4 ${className}`}
+        role="img"
+        aria-label={`Mystery Checkpoint #${location.order} — hidden until photo verified`}
+      >
+        <svg
+          viewBox="0 0 400 260"
+          className="absolute inset-0 w-full h-full opacity-55"
+          preserveAspectRatio="xMidYMid slice"
+          aria-hidden="true"
+        >
+          <path
+            d="M0 210 L85 125 L155 170 L245 88 L330 152 L400 112 L400 260 L0 260 Z"
+            fill="#163C35"
+            fillOpacity="0.65"
+          />
+          <path
+            d="M0 232 L115 162 L210 202 L305 142 L400 192 L400 260 L0 260 Z"
+            fill="#030712"
+            fillOpacity="0.85"
+          />
+        </svg>
+
+        <div className="relative z-10 flex items-center justify-between text-[11px] font-mono-tabular text-[#FFB800]">
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-black/45 border border-[#FFB800]/30">
+            <Lock className="w-3 h-3" />
+            MYSTERY #{location.order}
+          </span>
+        </div>
+
+        <div className="relative z-10 flex flex-col items-center justify-center my-auto text-center gap-1.5">
+          <div className="w-11 h-11 rounded-full bg-[#FFB800]/15 border border-[#FFB800]/50 flex items-center justify-center text-[#FFB800]">
+            <HelpCircle className="w-5 h-5" />
+          </div>
+          <p className="text-[11px] font-medium text-[#F5F1E8]/75">
+            Submit location photo to reveal
+          </p>
+        </div>
+
+        <div className="relative z-10 flex items-center gap-2 text-xs font-mono-tabular text-[#F5F1E8]/80">
+          <Mountain className="w-4 h-4 text-[#FFB800]" />
+          <span>{location.elevationMeters} m ASL</span>
+        </div>
+      </div>
+    );
+  }
 
   if (location.imageUrl && !imgFailed) {
     return (

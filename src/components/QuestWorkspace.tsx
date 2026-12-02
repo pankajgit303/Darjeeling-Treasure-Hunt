@@ -14,9 +14,11 @@ export const QuestWorkspace: React.FC<QuestWorkspaceProps> = ({
   quotaExceeded,
   onOpenScanner,
 }) => {
-  const { locations, selectedLocationId, selectLocation, stamps } = useQuestStore();
+  const { locations, selectedLocationId, selectLocation, stamps, solvedRiddleIds } = useQuestStore();
   const unlockedIds = new Set(stamps.map((s) => s.locationId));
   const selectedLocation = locations.find((l) => l.id === selectedLocationId) || locations[0];
+  const isSelectedUnlocked = unlockedIds.has(selectedLocation.id);
+  const isRiddleSolved = solvedRiddleIds.includes(selectedLocation.id);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 pb-24 space-y-6">
@@ -40,7 +42,7 @@ export const QuestWorkspace: React.FC<QuestWorkspaceProps> = ({
             >
               {isUnlocked ? <CheckCircle2 className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5 opacity-60" />}
               <span>
-                #{loc.order} {loc.name}
+                {isUnlocked ? `#${loc.order} ${loc.name}` : `#${loc.order} Mystery Site`}
               </span>
             </button>
           );
@@ -55,7 +57,7 @@ export const QuestWorkspace: React.FC<QuestWorkspaceProps> = ({
           {/* Selected Destination Cultural Overview Card */}
           <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] overflow-hidden grid sm:grid-cols-12">
             <div className="sm:col-span-5 h-44 sm:h-auto">
-              <LocationArtwork location={selectedLocation} />
+              <LocationArtwork location={selectedLocation} revealed={isSelectedUnlocked} />
             </div>
             <div className="sm:col-span-7 p-5 space-y-2.5">
               <div className="flex items-center justify-between text-xs font-mono-tabular text-[#FFB800]">
@@ -65,29 +67,42 @@ export const QuestWorkspace: React.FC<QuestWorkspaceProps> = ({
                 </span>
                 <span>+{selectedLocation.baseXp} Base XP</span>
               </div>
-              <h2 className="font-display text-xl font-bold">{selectedLocation.name}</h2>
+              <h2 className="font-display text-xl font-bold">
+                {isSelectedUnlocked ? selectedLocation.name : `Mystery Checkpoint #${selectedLocation.order}`}
+              </h2>
               <p className="text-xs text-[#030712]/75 dark:text-[#F5F1E8]/75 leading-relaxed">
-                {selectedLocation.historySummary}
+                {isSelectedUnlocked
+                  ? selectedLocation.historySummary
+                  : isRiddleSolved
+                    ? 'Riddle decoded! Visit this Darjeeling landmark and submit a live or uploaded photo using Verify Location to reveal its story and earn XP credit.'
+                    : 'This destination is hidden as a mystery. Solve the AI riddle, visit the real-world place, and submit a photo to unlock its story and earn XP credit.'}
               </p>
               <p className="text-xs text-[#10B981] font-medium">
-                {selectedLocation.culturalHighlight}
+                {isSelectedUnlocked
+                  ? selectedLocation.culturalHighlight
+                  : `Photo verification required to claim +${selectedLocation.baseXp} Base XP`}
               </p>
             </div>
           </div>
         </div>
 
         <div className="lg:col-span-5 space-y-5">
-          <RiddleEnginePanel onOpenQrScanner={() => onOpenScanner('qr')} />
+          <RiddleEnginePanel
+            onOpenPhotoScanner={() => onOpenScanner('photo')}
+            onOpenQrScanner={() => onOpenScanner('qr')}
+          />
 
           {/* AI Landmark Scanner Launcher Card */}
           <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-[#102E2A] text-[#F5F1E8] p-5 space-y-3">
             <div className="space-y-1">
               <p className="text-sm font-bold flex items-center gap-2">
                 <Camera className="w-4 h-4 text-[#FFB800]" />
-                Gemini Multimodal Landmark Scanner
+                Verify Location · Photo Credit
               </p>
               <p className="text-xs text-[#F5F1E8]/80">
-                Verify arrival with a live camera photo or QR code of {selectedLocation.name}.
+                {isSelectedUnlocked
+                  ? `Checkpoint verified! You can re-test the Gemini Landmark Scanner at ${selectedLocation.name}.`
+                  : `Visit Mystery Checkpoint #${selectedLocation.order} and submit a photo of the location to earn your XP credit and passport stamp.`}
               </p>
             </div>
             <button
@@ -95,7 +110,7 @@ export const QuestWorkspace: React.FC<QuestWorkspaceProps> = ({
               onClick={() => onOpenScanner('photo')}
               className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-xs hover:bg-[#e5a600] whitespace-nowrap"
             >
-              Open AI Scanner
+              Verify Location
             </button>
           </div>
         </div>

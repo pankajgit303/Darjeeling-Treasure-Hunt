@@ -481,9 +481,11 @@ export const PlayerDashboard: React.FC = () => {
                   <p className="text-xs font-mono-tabular text-[#FFB800]">
                     #{loc.order} · {loc.elevationMeters} m
                   </p>
-                  <p className="font-semibold text-sm truncate">{loc.name}</p>
+                  <p className="font-semibold text-sm truncate">
+                    {unlocked ? loc.name : `Mystery Checkpoint #${loc.order}`}
+                  </p>
                   <p className="text-xs text-[#030712]/65 dark:text-[#F5F1E8]/65 truncate">
-                    {unlocked ? 'Stamp collected' : `${loc.difficulty} · +${loc.baseXp} XP`}
+                    {unlocked ? 'Stamp collected' : `${loc.difficulty} · +${loc.baseXp} XP · Photo required`}
                   </p>
                 </div>
                 {unlocked ? (

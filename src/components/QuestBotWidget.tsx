@@ -50,6 +50,7 @@ export const QuestBotWidget: React.FC = () => {
           message: clean,
           language: activeLanguage,
           activeLocationId: selectedLocationId,
+          isUnlocked: stamps.some((s) => s.locationId === selectedLocationId),
           unlockedCount: stamps.length,
           history: baseMessages.slice(-6).map(({ role, text }) => ({ role, text })),
         }),
@@ -166,7 +167,7 @@ export const QuestBotWidget: React.FC = () => {
           </div>
 
           <div className="px-3 pb-2 flex flex-wrap gap-1.5">
-            {['Give a subtle clue', 'History of Ghum', 'Tea trail tips'].map((chip) => (
+            {['Give a subtle clue', 'Darjeeling heritage', 'Tea trail tips'].map((chip) => (
               <button
                 key={chip}
                 type="button"

@@ -20,6 +20,7 @@ import { ToyTrain3D } from './three/ToyTrain3D';
 export const HomePage: React.FC = () => {
   const {
     locations,
+    stamps,
     player,
     liveConditions,
     setActiveView,
@@ -27,6 +28,8 @@ export const HomePage: React.FC = () => {
     selectLocation,
     startDemoExplorer,
   } = useQuestStore();
+
+  const unlockedIds = new Set(stamps.map((s) => s.locationId));
 
   const [statStep, setStatStep] = useState(0);
 
@@ -86,8 +89,8 @@ export const HomePage: React.FC = () => {
             </h1>
 
             <p className="text-base sm:text-lg text-[#F5F1E8]/85 max-w-2xl leading-relaxed">
-              Explore Darjeeling like never before. Follow AI-powered clues, uncover hidden stories
-              and become a legendary Himalayan explorer.
+              Solve AI-powered riddles, uncover hidden mystery checkpoints across Darjeeling, click
+              a photo to verify your location, and earn points to climb the leaderboard.
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -143,7 +146,7 @@ export const HomePage: React.FC = () => {
               <div className="flex items-center justify-between text-xs text-[#F5F1E8]/85 pb-2 border-b border-white/10">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-[#FFB800]">
                   <TrainFront className="w-4 h-4" />
-                  Live 3D Batasia Loop Diorama
+                  Live 3D Darjeeling Toy Train Diorama
                 </span>
                 <span className="font-mono-tabular text-[#10B981]">DHR 1881</span>
               </div>
@@ -163,10 +166,10 @@ export const HomePage: React.FC = () => {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest text-[#10B981]">
-              Verified Himalayan Trail
+              Mystery Himalayan Trail
             </p>
             <h2 className="font-display text-2xl sm:text-3xl font-bold mt-1">
-              {locations.length} Real-World Treasure Checkpoints
+              {locations.length} Hidden Treasure Checkpoints
             </h2>
           </div>
           <button
@@ -182,48 +185,55 @@ export const HomePage: React.FC = () => {
         </div>
 
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-          {locations.map((loc) => (
-            <article
-              key={loc.id}
-              className="group rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] overflow-hidden flex flex-col justify-between shadow-sm hover:border-[#FFB800]/60 transition-colors"
-            >
-              <div>
-                <div className="h-44 overflow-hidden relative">
-                  <LocationArtwork
-                    location={loc}
-                    className="group-hover:scale-105 transition-transform duration-500"
-                  />
-                </div>
-                <div className="p-5 space-y-2">
-                  <div className="flex items-center justify-between text-xs font-mono-tabular text-[#102E2A]/70 dark:text-[#F5F1E8]/70">
-                    <span>
-                      #{loc.order} · {loc.difficulty}
-                    </span>
-                    <span className="text-[#FFB800] font-semibold">+{loc.baseXp} XP</span>
+          {locations.map((loc) => {
+            const isUnlocked = unlockedIds.has(loc.id);
+            const activeDiff = player?.difficulty || 'Explorer';
+            return (
+              <article
+                key={loc.id}
+                className="group rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] overflow-hidden flex flex-col justify-between shadow-sm hover:border-[#FFB800]/60 transition-colors"
+              >
+                <div>
+                  <div className="h-44 overflow-hidden relative">
+                    <LocationArtwork
+                      location={loc}
+                      revealed={isUnlocked}
+                      className="group-hover:scale-105 transition-transform duration-500"
+                    />
                   </div>
-                  <h3 className="font-display text-lg font-bold text-[#030712] dark:text-[#F5F1E8]">
-                    {loc.name}
-                  </h3>
-                  <p className="text-xs text-[#030712]/70 dark:text-[#F5F1E8]/70 leading-relaxed line-clamp-2">
-                    {loc.historySummary}
-                  </p>
+                  <div className="p-5 space-y-2">
+                    <div className="flex items-center justify-between text-xs font-mono-tabular text-[#102E2A]/70 dark:text-[#F5F1E8]/70">
+                      <span>
+                        #{loc.order} · {loc.difficulty}
+                      </span>
+                      <span className="text-[#FFB800] font-semibold">+{loc.baseXp} XP</span>
+                    </div>
+                    <h3 className="font-display text-lg font-bold text-[#030712] dark:text-[#F5F1E8]">
+                      {isUnlocked ? loc.name : `Mystery Checkpoint #${loc.order}`}
+                    </h3>
+                    <p className="text-xs text-[#030712]/70 dark:text-[#F5F1E8]/70 leading-relaxed line-clamp-2">
+                      {isUnlocked ? loc.historySummary : `“${loc.defaultRiddles[activeDiff]}”`}
+                    </p>
+                  </div>
                 </div>
-              </div>
 
-              <div className="px-5 pb-5 pt-2 flex items-center justify-between border-t border-[#102E2A]/10 dark:border-white/10 text-xs">
-                <span className="font-mono-tabular text-[#030712]/65 dark:text-[#F5F1E8]/65">
-                  {loc.elevationMeters} m · {loc.coords.lat.toFixed(3)}°N
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleExploreLocation(loc.id)}
-                  className="font-semibold text-[#10B981] hover:underline inline-flex items-center gap-1"
-                >
-                  Track Clue <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </article>
-          ))}
+                <div className="px-5 pb-5 pt-2 flex items-center justify-between border-t border-[#102E2A]/10 dark:border-white/10 text-xs">
+                  <span className="font-mono-tabular text-[#030712]/65 dark:text-[#F5F1E8]/65">
+                    {isUnlocked
+                      ? `${loc.elevationMeters} m · ${loc.coords.lat.toFixed(3)}°N`
+                      : `${loc.elevationMeters} m · Location Hidden`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleExploreLocation(loc.id)}
+                    className="font-semibold text-[#10B981] hover:underline inline-flex items-center gap-1"
+                  >
+                    {isUnlocked ? 'View Stamp' : 'Solve Mystery'} <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </article>
+            );
+          })}
         </div>
       </section>
 
@@ -244,18 +254,18 @@ export const HomePage: React.FC = () => {
               },
               {
                 step: '02',
-                title: 'Decode Gemini AI Riddles',
-                desc: 'Generate fresh poetic clues in English, Bengali, Hindi, or Nepali with progressive hints when needed.',
+                title: 'Solve AI-Powered Riddles',
+                desc: 'Every checkpoint stays hidden as a mystery. Decode poetic AI clues in English, Bengali, Hindi, or Nepali to uncover where to go.',
               },
               {
                 step: '03',
-                title: 'Navigate & Verify Checkpoint',
-                desc: 'Follow real-time GPS walking routes or use the Gemini Landmark Photo Scanner to verify arrival at the site.',
+                title: 'Visit the Location & Click a Photo',
+                desc: 'Travel to the real-world spot, press Verify Location, and submit a photo of the landmark for Gemini Vision verification.',
               },
               {
                 step: '04',
-                title: 'Open 3D Treasures & Stamp Passport',
-                desc: 'Earn XP, climb the live explorer leaderboard, collect 9 heritage stamps, and download your Explorer Certificate.',
+                title: 'Earn Points & Climb the Leaderboard',
+                desc: 'Receive your XP credit and passport stamp after photo submission, unlock 3D treasures, and rise on the explorer leaderboard.',
               },
             ].map((item) => (
               <li key={item.step} className="flex gap-3.5">
