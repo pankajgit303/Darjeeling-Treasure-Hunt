@@ -10,13 +10,25 @@ import {
   detectSuspiciousJump,
   scoreAnswerMatch,
 } from './src/utils/questLogic';
-import { getDifficultyLabel, SERVER_LOCATION_ANSWERS } from './server/riddleAnswers';
+import { getDifficultyLabel } from './server/riddleAnswers';
 import {
   generateContentWithRetry,
   parseGeminiApiError,
   PRIMARY_GEMINI_MODEL,
 } from './server/geminiHelper';
-import { Coordinates, DifficultyLevel, LanguageCode } from './src/types/quest';
+import {
+  DarjeelingConditions,
+  describeWmoWeatherCode,
+  worldStore,
+} from './server/worldDataStore';
+import {
+  Coordinates,
+  DestinationLocation,
+  DifficultyLevel,
+  FestivalEvent,
+  LanguageCode,
+  LeaderboardEntry,
+} from './src/types/quest';
 
 const PORT = Number(process.env.PORT) || 3000;
 const MODEL_TEXT = PRIMARY_GEMINI_MODEL;
@@ -72,18 +84,204 @@ const LANGUAGE_LABELS: Record<LanguageCode, string> = {
   ne: 'Nepali (नेपाली)',
 };
 
+const weatherCache = new Map<string, { expiresAt: number; data: DarjeelingConditions }>();
+
+async function fetchLiveDarjeelingConditions(
+  lat = 27.0225,
+  lng = 88.2555
+): Promise<DarjeelingConditions> {
+  const key = `${lat.toFixed(2)},${lng.toFixed(2)}`;
+  const cached = weatherCache.get(key);
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.data;
+  }
+
+  const url =
+    `https://api.open-meteo.com/v1/forecast?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lng)}` +
+    `&current=temperature_2m,apparent_temperature,relative_humidity_2m,weather_code,cloud_cover,wind_speed_10m,visibility` +
+    `&daily=sunrise,sunset&timezone=Asia%2FKolkata&forecast_days=1`;
+
+  const response = await fetch(url, { signal: AbortSignal.timeout(6000) });
+  if (!response.ok) {
+    throw new Error(`Open-Meteo returned HTTP ${response.status}`);
+  }
+
+  const json = (await response.json()) as {
+    current?: {
+      temperature_2m?: number;
+      apparent_temperature?: number;
+      relative_humidity_2m?: number;
+      weather_code?: number;
+      cloud_cover?: number;
+      wind_speed_10m?: number;
+      visibility?: number;
+    };
+    daily?: {
+      sunrise?: string[];
+      sunset?: string[];
+    };
+  };
+
+  const c = json.current;
+  if (!c || typeof c.temperature_2m !== 'number') {
+    throw new Error('Incomplete meteorological payload received.');
+  }
+
+  const weatherCode = Number(c.weather_code ?? 0);
+  const sunriseRaw = json.daily?.sunrise?.[0] || '';
+  const sunsetRaw = json.daily?.sunset?.[0] || '';
+
+  const conditions: DarjeelingConditions = {
+    latitude: lat,
+    longitude: lng,
+    temperatureC: Math.round(c.temperature_2m * 10) / 10,
+    apparentTempC: Math.round((c.apparent_temperature ?? c.temperature_2m) * 10) / 10,
+    humidityPct: Math.round(c.relative_humidity_2m ?? 70),
+    cloudCoverPct: Math.round(c.cloud_cover ?? 25),
+    windKmh: Math.round((c.wind_speed_10m ?? 6) * 10) / 10,
+    visibilityKm: Math.round(((c.visibility ?? 12000) / 1000) * 10) / 10,
+    weatherCode,
+    conditionLabel: describeWmoWeatherCode(weatherCode),
+    sunriseLocal: sunriseRaw.includes('T') ? sunriseRaw.split('T')[1] : '05:55',
+    sunsetLocal: sunsetRaw.includes('T') ? sunsetRaw.split('T')[1] : '17:05',
+    fetchedAt: new Date().toISOString(),
+    source: 'open-meteo',
+  };
+
+  weatherCache.set(key, {
+    expiresAt: Date.now() + 10 * 60_000,
+    data: conditions,
+  });
+
+  return conditions;
+}
+
 async function startServer() {
   const app = express();
   app.use(express.json({ limit: '8mb' }));
-  app.use('/api', rateLimit(80, 60_000));
+  app.use('/api', rateLimit(120, 60_000));
 
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
       service: 'darjeeling-quest-ai',
       geminiConfigured: Boolean(getGeminiClient()),
+      locationsCount: worldStore.getLocations().length,
       timestamp: new Date().toISOString(),
     });
+  });
+
+  // Live Real-World Darjeeling Weather & Sunrise Telemetry (Open-Meteo)
+  app.get('/api/darjeeling/conditions', async (req, res) => {
+    try {
+      const lat = Number(req.query.lat) || 27.0225;
+      const lng = Number(req.query.lng) || 88.2555;
+      const conditions = await fetchLiveDarjeelingConditions(lat, lng);
+      res.json(conditions);
+    } catch (err) {
+      res.status(503).json({
+        error: err instanceof Error ? err.message : 'Unable to fetch live weather conditions.',
+        code: 'WEATHER_UNAVAILABLE',
+      });
+    }
+  });
+
+  // Persistent Locations Registry
+  app.get('/api/locations', (_req, res) => {
+    res.json({ locations: worldStore.getLocations() });
+  });
+
+  app.post('/api/locations', (req, res) => {
+    const loc = req.body as DestinationLocation | undefined;
+    if (!loc || !loc.id || !loc.name || !loc.coords) {
+      res.status(400).json({ error: 'Valid location object with id, name, and coords is required.' });
+      return;
+    }
+    const locations = worldStore.upsertLocation(loc);
+    res.json({ locations });
+  });
+
+  app.delete('/api/locations/:id', (req, res) => {
+    const locations = worldStore.deleteLocation(req.params.id);
+    res.json({ locations });
+  });
+
+  // Persistent Trail Events
+  app.get('/api/events', (_req, res) => {
+    res.json({ events: worldStore.getEvents() });
+  });
+
+  app.post('/api/events', (req, res) => {
+    const event = req.body as FestivalEvent | undefined;
+    if (!event || !event.id || !event.title) {
+      res.status(400).json({ error: 'Valid event payload is required.' });
+      return;
+    }
+    const events = worldStore.addEvent(event);
+    res.json({ events });
+  });
+
+  app.patch('/api/events/:id/toggle', (req, res) => {
+    const events = worldStore.toggleEvent(req.params.id);
+    res.json({ events });
+  });
+
+  // Real Persisted Leaderboard
+  app.get('/api/leaderboard', (_req, res) => {
+    res.json({ leaderboard: worldStore.getLeaderboard() });
+  });
+
+  app.post('/api/leaderboard', (req, res) => {
+    const entry = req.body as LeaderboardEntry | undefined;
+    if (!entry || !entry.uid || !entry.username) {
+      res.status(400).json({ error: 'Leaderboard entry with uid and username is required.' });
+      return;
+    }
+    const leaderboard = worldStore.upsertLeaderboardEntry(entry);
+    res.json({ leaderboard });
+  });
+
+  // Real Squad / Team Creation & Join by Invite Code
+  app.post('/api/teams/create', (req, res) => {
+    const { name, username, xp = 0 } = req.body as {
+      name?: string;
+      username?: string;
+      xp?: number;
+    };
+    if (!name || !name.trim()) {
+      res.status(400).json({ error: 'Squad name is required.' });
+      return;
+    }
+    const team = worldStore.createTeam(name.trim(), username?.trim() || 'Explorer', Number(xp) || 0);
+    res.json({ team });
+  });
+
+  app.post('/api/teams/join', (req, res) => {
+    const { code, username, xp = 0 } = req.body as {
+      code?: string;
+      username?: string;
+      xp?: number;
+    };
+    if (!code || !code.trim()) {
+      res.status(400).json({ error: 'Invite code or squad name is required.' });
+      return;
+    }
+    const team = worldStore.joinTeamByCode(code.trim(), username?.trim() || 'Explorer', Number(xp) || 0);
+    if (!team) {
+      res.status(404).json({ error: 'No squad found matching that invite code.' });
+      return;
+    }
+    res.json({ team });
+  });
+
+  // Real Anti-Cheat & Submission Logs
+  app.get('/api/submissions/flagged', (_req, res) => {
+    res.json({ logs: worldStore.getSubmissions() });
+  });
+
+  app.patch('/api/submissions/:id/resolve', (req, res) => {
+    const logs = worldStore.resolveSubmissionLog(req.params.id);
+    res.json({ logs });
   });
 
   // 1. Dynamic AI Riddle Generation
@@ -95,7 +293,7 @@ async function startServer() {
         language?: LanguageCode;
       };
 
-      const target = locationId ? SERVER_LOCATION_ANSWERS[locationId] : undefined;
+      const target = locationId ? worldStore.getLocationTarget(locationId) : undefined;
       if (!target) {
         res.status(400).json({ error: 'Invalid or unknown locationId.', code: 'INVALID_LOCATION' });
         return;
@@ -175,7 +373,7 @@ async function startServer() {
         language?: LanguageCode;
         currentRiddle?: string;
       };
-      const target = locationId ? SERVER_LOCATION_ANSWERS[locationId] : undefined;
+      const target = locationId ? worldStore.getLocationTarget(locationId) : undefined;
       if (!target) {
         res.status(400).json({ error: 'Invalid locationId.' });
         return;
@@ -204,7 +402,7 @@ async function startServer() {
     }
   });
 
-  // 3. Server-Side Riddle + GPS Verification
+  // 3. Server-Side Riddle + GPS Verification + Real Anti-Cheat Logging
   app.post('/api/riddles/verify', async (req, res) => {
     try {
       const {
@@ -216,7 +414,9 @@ async function startServer() {
         playerCoords,
         prevCoords,
         elapsedSeconds = 60,
+        remotePreview = false,
         demoMode = false,
+        username = 'Explorer',
       } = req.body as {
         locationId?: string;
         answer?: string;
@@ -226,10 +426,12 @@ async function startServer() {
         playerCoords?: Coordinates | null;
         prevCoords?: Coordinates | null;
         elapsedSeconds?: number;
+        remotePreview?: boolean;
         demoMode?: boolean;
+        username?: string;
       };
 
-      const target = locationId ? SERVER_LOCATION_ANSWERS[locationId] : undefined;
+      const target = locationId ? worldStore.getLocationTarget(locationId) : undefined;
       if (!target) {
         res.status(400).json({ error: 'Invalid locationId.' });
         return;
@@ -239,12 +441,22 @@ async function startServer() {
         return;
       }
 
+      const actorKey = `${req.ip || 'local'}:${username}`;
+      if (worldStore.recordRapidAttemptAndCheckBurst(actorKey)) {
+        worldStore.recordSubmissionLog({
+          username,
+          locationName: target.canonicalName,
+          reason: 'Rapid answer submission burst (6+ attempts within 12 seconds)',
+          speedKmh: 0,
+          status: 'flagged',
+        });
+      }
+
       let isCorrect = scoreAnswerMatch(answer, target.acceptedAliases);
       let evaluationFeedback = isCorrect
         ? `Decoded! You identified ${target.canonicalName}.`
         : '';
 
-      // Intelligent AI evaluation fallback for descriptive or multilingual answers
       if (!isCorrect) {
         const ai = getGeminiClient();
         if (ai) {
@@ -289,9 +501,9 @@ async function startServer() {
         return;
       }
 
-      // Check GPS & anti-spoof speed
+      const isVirtualMode = Boolean(remotePreview || demoMode);
       let distanceMeters: number | null = null;
-      let gpsVerified = Boolean(demoMode);
+      let gpsVerified = isVirtualMode;
       let suspicious = false;
       let speedKmh = 0;
 
@@ -300,10 +512,19 @@ async function startServer() {
         if (distanceMeters <= target.checkpointRadiusMeters) {
           gpsVerified = true;
         }
-        if (!demoMode && prevCoords) {
+        if (!isVirtualMode && prevCoords) {
           const jump = detectSuspiciousJump(prevCoords, playerCoords, elapsedSeconds);
           suspicious = jump.suspicious;
           speedKmh = jump.speedKmh;
+          if (suspicious) {
+            worldStore.recordSubmissionLog({
+              username,
+              locationName: target.canonicalName,
+              reason: `Anomalous GPS movement velocity detected (${speedKmh} km/h)`,
+              speedKmh,
+              status: 'flagged',
+            });
+          }
         }
       }
 
@@ -313,7 +534,10 @@ async function startServer() {
           gpsVerified: false,
           distanceMeters,
           requiredRadiusMeters: target.checkpointRadiusMeters,
-          feedback: `Riddle decoded for ${target.canonicalName}! Move within ${target.checkpointRadiusMeters}m of the checkpoint (or enable Demo GPS Teleport for presentation) to open the treasure chest.`,
+          feedback:
+            distanceMeters !== null
+              ? `Riddle decoded for ${target.canonicalName}! You are ${distanceMeters}m away — move within ${target.checkpointRadiusMeters}m (or scan the on-site QR / enable Remote Explorer Preview) to claim this stamp.`
+              : `Riddle decoded for ${target.canonicalName}! Enable Live GPS within ${target.checkpointRadiusMeters}m (or scan the on-site QR / enable Remote Explorer Preview) to open the treasure chest.`,
           xpAwarded: 0,
         });
         return;
@@ -339,13 +563,20 @@ async function startServer() {
 
   // 4. Server-Side GPS + QR Verification
   app.post('/api/checkpoints/verify-gps', (req, res) => {
-    const { locationId, playerCoords, qrToken, demoMode = false } = req.body as {
+    const {
+      locationId,
+      playerCoords,
+      qrToken,
+      remotePreview = false,
+      demoMode = false,
+    } = req.body as {
       locationId?: string;
       playerCoords?: Coordinates | null;
       qrToken?: string;
+      remotePreview?: boolean;
       demoMode?: boolean;
     };
-    const target = locationId ? SERVER_LOCATION_ANSWERS[locationId] : undefined;
+    const target = locationId ? worldStore.getLocationTarget(locationId) : undefined;
     if (!target) {
       res.status(400).json({ error: 'Invalid locationId.' });
       return;
@@ -362,7 +593,7 @@ async function startServer() {
       return;
     }
 
-    if (demoMode) {
+    if (remotePreview || demoMode) {
       res.json({
         verified: true,
         method: 'demo',
@@ -398,16 +629,18 @@ async function startServer() {
         imageBase64,
         mimeType = 'image/jpeg',
         playerCoords,
+        remotePreview = false,
         demoMode = false,
       } = req.body as {
         locationId?: string;
         imageBase64?: string;
         mimeType?: string;
         playerCoords?: Coordinates | null;
+        remotePreview?: boolean;
         demoMode?: boolean;
       };
 
-      const target = locationId ? SERVER_LOCATION_ANSWERS[locationId] : undefined;
+      const target = locationId ? worldStore.getLocationTarget(locationId) : undefined;
       if (!target) {
         res.status(400).json({ error: 'Invalid locationId.' });
         return;
@@ -484,7 +717,7 @@ async function startServer() {
         ? calculateDistanceMeters(playerCoords, target.coords)
         : null;
       const gpsOk =
-        Boolean(demoMode) ||
+        Boolean(remotePreview || demoMode) ||
         (distanceMeters !== null && distanceMeters <= target.checkpointRadiusMeters);
 
       res.json({
@@ -498,7 +731,7 @@ async function startServer() {
     }
   });
 
-  // 6. Multilingual QuestBot Adventure Assistant
+  // 6. Multilingual QuestBot Adventure Assistant (with Live Darjeeling Weather Context)
   app.post('/api/questbot/chat', async (req, res) => {
     try {
       const {
@@ -530,13 +763,27 @@ async function startServer() {
       }
 
       const activeLocation = activeLocationId
-        ? SERVER_LOCATION_ANSWERS[activeLocationId]
+        ? worldStore.getLocationTarget(activeLocationId)
         : undefined;
+      const totalSites = worldStore.getLocations().length;
       const langName = LANGUAGE_LABELS[language] || 'English';
+
+      let liveWeatherNote = '';
+      try {
+        const cond = await fetchLiveDarjeelingConditions(
+          activeLocation?.coords.lat ?? 27.0225,
+          activeLocation?.coords.lng ?? 88.2555
+        );
+        liveWeatherNote = `Live Darjeeling Weather: ${cond.temperatureC}°C (${cond.conditionLabel}), cloud cover ${cond.cloudCoverPct}%, visibility ${cond.visibilityKm} km, wind ${cond.windKmh} km/h, sunrise ${cond.sunriseLocal} IST.`;
+      } catch {
+        liveWeatherNote = 'Live weather telemetry temporarily unavailable.';
+      }
+
       const contextSummary = [
         `You are QuestBot, the friendly Himalayan expedition guide for Darjeeling Quest AI.`,
         `Respond strictly in ${langName}.`,
-        `Player progress: ${unlockedCount}/9 stamps unlocked.`,
+        `Player progress: ${unlockedCount}/${totalSites} stamps unlocked.`,
+        liveWeatherNote,
         activeLocation
           ? `Player is currently tracking: ${activeLocation.canonicalName} (${activeLocation.coords.lat}, ${activeLocation.coords.lng}). Do NOT spoil the direct riddle answer if the player asks for a hint—give a poetic clue instead.`
           : 'No specific destination selected yet.',

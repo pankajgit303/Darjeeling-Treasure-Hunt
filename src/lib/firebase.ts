@@ -11,6 +11,7 @@ import {
 } from 'firebase/auth';
 import {
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocFromServer,
@@ -21,12 +22,22 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
 } from 'firebase/firestore';
 import { getDownloadURL, getStorage, ref, uploadBytes } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { AdventureMode, DifficultyLevel, LeaderboardEntry, PassportStamp, PlayerProfile } from '../types/quest';
+import {
+  AdventureMode,
+  DestinationLocation,
+  DifficultyLevel,
+  FestivalEvent,
+  LeaderboardEntry,
+  PassportStamp,
+  PlayerProfile,
+  TeamInfo,
+} from '../types/quest';
 import { generatePassportId } from '../utils/questLogic';
 
 const app = initializeApp(firebaseConfig);
@@ -257,24 +268,26 @@ export async function syncUserProfileToFirestore(profile: PlayerProfile): Promis
 
 export async function syncStampAndLeaderboardToFirestore(
   profile: PlayerProfile,
-  stamp: PassportStamp,
+  stamp: PassportStamp | null,
   stampsCount: number
 ): Promise<void> {
   if (!auth.currentUser || profile.isDemo) return;
   const uid = auth.currentUser.uid;
-  const progressId = `${uid}_${stamp.locationId}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
-  const progressPath = `progress/${progressId}`;
-  try {
-    await setDoc(doc(db, 'progress', progressId), {
-      id: progressId,
-      uid,
-      locationId: stamp.locationId,
-      xpAwarded: Math.max(0, Math.round(stamp.xpAwarded)),
-      stampCode: stamp.stampCode.slice(0, 64),
-      unlockedAt: serverTimestamp(),
-    });
-  } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, progressPath);
+  if (stamp) {
+    const progressId = `${uid}_${stamp.locationId}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+    const progressPath = `progress/${progressId}`;
+    try {
+      await setDoc(doc(db, 'progress', progressId), {
+        id: progressId,
+        uid,
+        locationId: stamp.locationId,
+        xpAwarded: Math.max(0, Math.round(stamp.xpAwarded)),
+        stampCode: stamp.stampCode.slice(0, 64),
+        unlockedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, progressPath);
+    }
   }
 
   const leaderboardPath = `leaderboard/${uid}`;
@@ -292,21 +305,27 @@ export async function syncStampAndLeaderboardToFirestore(
   }
 }
 
-export async function fetchUserProgressFromFirestore(uid: string): Promise<PassportStamp[]> {
+export async function fetchUserProgressFromFirestore(
+  uid: string,
+  locations: DestinationLocation[] = []
+): Promise<PassportStamp[]> {
   const path = 'progress';
   try {
     const q = query(collection(db, path), where('uid', '==', uid));
     const snap = await getDocs(q);
     return snap.docs.map((d) => {
       const data = d.data();
+      const locId = String(data.locationId || '');
+      const loc = locations.find((l) => l.id === locId);
+      const ts = data.unlockedAt instanceof Timestamp ? data.unlockedAt.toDate().toISOString() : new Date().toISOString();
       return {
-        locationId: String(data.locationId || ''),
-        locationName: String(data.locationId || ''),
+        locationId: locId,
+        locationName: loc?.name || locId,
         stampCode: String(data.stampCode || ''),
-        unlockedAt: new Date().toISOString(),
+        unlockedAt: ts,
         xpAwarded: Number(data.xpAwarded || 0),
         method: 'riddle+gps',
-        elevationMeters: 2150,
+        elevationMeters: loc?.elevationMeters ?? 2150,
       };
     });
   } catch (err) {
@@ -317,7 +336,7 @@ export async function fetchUserProgressFromFirestore(uid: string): Promise<Passp
 export async function fetchLeaderboardFromFirestore(): Promise<LeaderboardEntry[]> {
   const path = 'leaderboard';
   try {
-    const q = query(collection(db, path), orderBy('xp', 'desc'), limit(20));
+    const q = query(collection(db, path), orderBy('xp', 'desc'), limit(25));
     const snap = await getDocs(q);
     return snap.docs.map((d) => {
       const data = d.data();
@@ -332,6 +351,77 @@ export async function fetchLeaderboardFromFirestore(): Promise<LeaderboardEntry[
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function syncLocationToFirestore(loc: DestinationLocation): Promise<void> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified || auth.currentUser.email !== BOOTSTRAP_ADMIN_EMAIL) {
+    return;
+  }
+  const safeId = loc.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const path = `locations/${safeId}`;
+  try {
+    await setDoc(doc(db, 'locations', safeId), {
+      id: safeId,
+      name: loc.name.slice(0, 120),
+      lat: Number(loc.coords.lat),
+      lng: Number(loc.coords.lng),
+      elevationMeters: Math.round(loc.elevationMeters),
+      difficulty: loc.difficulty,
+      xpReward: Math.max(10, Math.round(loc.baseXp)),
+      historySummary: loc.historySummary.slice(0, 2000),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function deleteLocationFromFirestore(locId: string): Promise<void> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified || auth.currentUser.email !== BOOTSTRAP_ADMIN_EMAIL) {
+    return;
+  }
+  const safeId = locId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const path = `locations/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'locations', safeId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function syncEventToFirestore(evt: FestivalEvent): Promise<void> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified || auth.currentUser.email !== BOOTSTRAP_ADMIN_EMAIL) {
+    return;
+  }
+  const safeId = evt.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const path = `events/${safeId}`;
+  try {
+    await setDoc(doc(db, 'events', safeId), {
+      id: safeId,
+      title: evt.title.slice(0, 120),
+      venue: evt.venue.slice(0, 120),
+      active: Boolean(evt.active),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function syncTeamToFirestore(team: TeamInfo): Promise<void> {
+  if (!auth.currentUser) return;
+  const safeId = team.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const path = `teams/${safeId}`;
+  try {
+    await setDoc(doc(db, 'teams', safeId), {
+      id: safeId,
+      name: team.name.slice(0, 64),
+      leaderUid: auth.currentUser.uid,
+      totalXp: Math.max(0, Math.round(team.totalXp)),
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 

@@ -18,8 +18,15 @@ import { LocationArtwork } from './LocationArtwork';
 import { ToyTrain3D } from './three/ToyTrain3D';
 
 export const HomePage: React.FC = () => {
-  const { locations, player, setActiveView, setAuthModalOpen, selectLocation, startDemoExplorer } =
-    useQuestStore();
+  const {
+    locations,
+    player,
+    liveConditions,
+    setActiveView,
+    setAuthModalOpen,
+    selectLocation,
+    startDemoExplorer,
+  } = useQuestStore();
 
   const [statStep, setStatStep] = useState(0);
 
@@ -106,13 +113,19 @@ export const HomePage: React.FC = () => {
               </button>
             </div>
 
-            {/* Key Animated Expedition Metrics */}
+            {/* Key Live Expedition Metrics */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6 border-t border-white/15">
               {[
-                { label: 'Heritage Checkpoints', value: statStep ? '9 Sites' : '0' },
-                { label: 'Summit Altitude', value: statStep ? '2,590 m' : '0 m' },
+                { label: 'Heritage Checkpoints', value: statStep ? `${locations.length} Sites` : '0' },
+                {
+                  label: liveConditions ? `Live · ${liveConditions.conditionLabel}` : 'Summit Altitude',
+                  value: liveConditions ? `${liveConditions.temperatureC}°C` : statStep ? '2,590 m' : '0 m',
+                },
                 { label: 'EN · বাংলা · हिं · ने', value: '4 Languages' },
-                { label: 'Edition', value: '2026 Trail' },
+                {
+                  label: 'Sunrise (IST)',
+                  value: liveConditions ? liveConditions.sunriseLocal : '05:55',
+                },
               ].map((stat) => (
                 <div key={stat.label} className="min-w-0">
                   <p className="font-mono-tabular text-lg sm:text-xl font-bold text-[#FFB800] whitespace-nowrap">
@@ -145,7 +158,7 @@ export const HomePage: React.FC = () => {
         </div>
       </section>
 
-      {/* Featured 9 Real-World Darjeeling Destinations */}
+      {/* Featured Real-World Darjeeling Destinations */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 space-y-8">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
@@ -153,7 +166,7 @@ export const HomePage: React.FC = () => {
               Verified Himalayan Trail
             </p>
             <h2 className="font-display text-2xl sm:text-3xl font-bold mt-1">
-              9 Real-World Treasure Checkpoints
+              {locations.length} Real-World Treasure Checkpoints
             </h2>
           </div>
           <button

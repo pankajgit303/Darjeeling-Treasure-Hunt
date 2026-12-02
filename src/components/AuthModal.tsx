@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Compass, Mail, Shield, Sparkles, Upload, Users, X } from 'lucide-react';
 import {
   buildProfileFromFirebaseUser,
+  fetchUserProgressFromFirestore,
   registerWithEmailCredentials,
   signInWithEmailCredentials,
   signInWithGooglePopup,
@@ -17,6 +18,8 @@ export const AuthModal: React.FC = () => {
     setAuthModalOpen,
     startDemoExplorer,
     setAuthenticatedPlayer,
+    setStamps,
+    locations,
     setActiveView,
   } = useQuestStore();
 
@@ -46,12 +49,14 @@ export const AuthModal: React.FC = () => {
       const baseProfile = buildProfileFromFirebaseUser(user, mode, difficulty);
       const hydrated = await syncUserProfileToFirestore(baseProfile);
       setAuthenticatedPlayer(hydrated);
+      const savedStamps = await fetchUserProgressFromFirestore(user.uid, locations);
+      if (savedStamps.length > 0) setStamps(savedStamps);
       setActiveView('dashboard');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Google Sign-In failed.';
       setError(
         msg.includes('operation-not-allowed')
-          ? 'Google provider is not yet enabled in Firebase Auth Console. Use Demo Explorer Mode below for instant access!'
+          ? 'Google Sign-In is not currently enabled on this project. Continue as Guest Explorer below to begin immediately.'
           : msg
       );
     } finally {
@@ -84,12 +89,14 @@ export const AuthModal: React.FC = () => {
       }
       const hydrated = await syncUserProfileToFirestore(profile);
       setAuthenticatedPlayer(hydrated);
+      const savedStamps = await fetchUserProgressFromFirestore(user.uid, locations);
+      if (savedStamps.length > 0) setStamps(savedStamps);
       setActiveView('dashboard');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Authentication failed.';
       setError(
         msg.includes('operation-not-allowed')
-          ? 'Email/Password sign-in is disabled in Firebase Console right now. Try Demo Explorer Mode below!'
+          ? 'Email/Password sign-in is disabled right now. Continue as Guest Explorer below.'
           : msg
       );
     } finally {
@@ -177,16 +184,16 @@ export const AuthModal: React.FC = () => {
           </div>
         </div>
 
-        {/* Instant Hackathon Demo Explorer Mode */}
+        {/* Instant Guest Explorer Mode */}
         <div className="mt-5 p-4 rounded-xl bg-[#102E2A] text-[#F5F1E8] border border-[#FFB800]/45 space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div>
               <p className="text-sm font-bold flex items-center gap-1.5">
                 <Sparkles className="w-4 h-4 text-[#FFB800]" />
-                Guest / Demo Explorer Mode
+                Guest Explorer Mode
               </p>
               <p className="text-xs text-[#F5F1E8]/80 mt-0.5">
-                Start playing immediately with simulated GPS teleport, AI riddles, and 3D treasures.
+                Play immediately on this device with live GPS, AI riddles, and camera landmark scanning — or sign in below to sync across devices.
               </p>
             </div>
           </div>
@@ -199,7 +206,7 @@ export const AuthModal: React.FC = () => {
               className="accent-[#FFB800]"
             />
             <Shield className="w-3.5 h-3.5 text-[#8B5CF6]" />
-            <span>Enable Organizer Admin Panel preview</span>
+            <span>Open Organizer Admin Console</span>
           </label>
 
           <button
@@ -207,7 +214,7 @@ export const AuthModal: React.FC = () => {
             onClick={handleDemoStart}
             className="w-full py-2.5 rounded-lg bg-[#FFB800] text-[#030712] font-bold text-sm hover:bg-[#e5a600] transition-colors"
           >
-            Enter as Demo Explorer
+            Continue as Guest Explorer
           </button>
         </div>
 

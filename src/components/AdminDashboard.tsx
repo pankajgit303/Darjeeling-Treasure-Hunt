@@ -8,6 +8,7 @@ import {
   MapPin,
   Plus,
   QrCode,
+  RefreshCw,
   Shield,
   Trash2,
   Users,
@@ -28,6 +29,7 @@ export const AdminDashboard: React.FC = () => {
     toggleEventActive,
     addFestivalEvent,
     resolveSuspiciousLog,
+    refreshSuspiciousLogs,
     setAuthModalOpen,
     startDemoExplorer,
   } = useQuestStore();
@@ -76,6 +78,12 @@ export const AdminDashboard: React.FC = () => {
     };
   }, [tab, locations]);
 
+  useEffect(() => {
+    if (tab === 'security') {
+      void refreshSuspiciousLogs();
+    }
+  }, [tab, refreshSuspiciousLogs]);
+
   if (!player?.isAdmin) {
     return (
       <section className="max-w-2xl mx-auto px-4 sm:px-6 py-16 text-center space-y-5">
@@ -90,17 +98,17 @@ export const AdminDashboard: React.FC = () => {
         <div className="flex flex-wrap items-center justify-center gap-3">
           <button
             type="button"
-            onClick={() => startDemoExplorer('Expedition Challenge', 'Explorer', true)}
+            onClick={() => setAuthModalOpen(true)}
             className="px-5 py-2.5 rounded-xl bg-[#8B5CF6] text-white font-semibold text-sm hover:opacity-90 transition-opacity"
           >
-            Open Admin Console (Demo Preview)
+            Organizer Sign In
           </button>
           <button
             type="button"
-            onClick={() => setAuthModalOpen(true)}
+            onClick={() => startDemoExplorer('Expedition Challenge', 'Explorer', true)}
             className="px-5 py-2.5 rounded-xl border border-[#102E2A]/25 dark:border-white/20 text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
           >
-            Organizer Sign In
+            Open Organizer Console
           </button>
         </div>
       </section>
@@ -469,7 +477,7 @@ export const AdminDashboard: React.FC = () => {
                 setEventTitle('');
                 setEventVenue('');
               }}
-              className="flex gap-2"
+              className="flex flex-col sm:flex-row gap-2"
             >
               <input
                 type="text"
@@ -478,9 +486,16 @@ export const AdminDashboard: React.FC = () => {
                 placeholder="New trail event title"
                 className="flex-1 px-3 py-2 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent"
               />
+              <input
+                type="text"
+                value={eventVenue}
+                onChange={(e) => setEventVenue(e.target.value)}
+                placeholder="Venue (e.g. Chowrasta)"
+                className="sm:w-44 px-3 py-2 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent"
+              />
               <button
                 type="submit"
-                className="px-4 py-2 rounded-lg bg-[#10B981] text-[#030712] text-xs font-bold"
+                className="px-4 py-2 rounded-lg bg-[#10B981] text-[#030712] text-xs font-bold shrink-0"
               >
                 Add
               </button>
@@ -515,19 +530,25 @@ export const AdminDashboard: React.FC = () => {
 
           <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-6 space-y-3">
             <h2 className="font-display text-lg font-bold">Top Active Explorers ({leaderboard.length})</h2>
-            <div className="space-y-2 text-xs">
-              {leaderboard.slice(0, 6).map((row, idx) => (
-                <div
-                  key={row.uid}
-                  className="p-3 rounded-xl bg-[#F5F1E8]/60 dark:bg-[#030712] flex items-center justify-between"
-                >
-                  <span>
-                    #{idx + 1} <strong>{row.username}</strong> ({row.stampsCount}/9 stamps)
-                  </span>
-                  <span className="font-mono-tabular text-[#FFB800] font-semibold">{row.xp} XP</span>
-                </div>
-              ))}
-            </div>
+            {leaderboard.length === 0 ? (
+              <p className="text-xs text-[#030712]/65 dark:text-[#F5F1E8]/65 py-4">
+                No explorers ranked yet. Real player unlocks appear here automatically.
+              </p>
+            ) : (
+              <div className="space-y-2 text-xs">
+                {leaderboard.slice(0, 6).map((row, idx) => (
+                  <div
+                    key={row.uid}
+                    className="p-3 rounded-xl bg-[#F5F1E8]/60 dark:bg-[#030712] flex items-center justify-between"
+                  >
+                    <span>
+                      #{idx + 1} <strong>{row.username}</strong> ({row.stampsCount}/{locations.length} stamps)
+                    </span>
+                    <span className="font-mono-tabular text-[#FFB800] font-semibold">{row.xp} XP</span>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -535,39 +556,56 @@ export const AdminDashboard: React.FC = () => {
       {/* Anti-Cheat & Suspicious Submission Monitor */}
       {tab === 'security' && (
         <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-6 space-y-4">
-          <h2 className="font-display text-lg font-bold">GPS Velocity & Submission Integrity Monitor</h2>
-          <div className="space-y-3 text-xs">
-            {suspiciousLogs.map((log) => (
-              <div
-                key={log.id}
-                className="p-4 rounded-xl border border-[#102E2A]/15 dark:border-white/10 flex flex-wrap items-center justify-between gap-3"
-              >
-                <div className="space-y-0.5">
-                  <p className="font-semibold text-sm">
-                    {log.username} · {log.locationName}
-                  </p>
-                  <p className="text-[#030712]/75 dark:text-[#F5F1E8]/75">{log.reason}</p>
-                  <p className="font-mono-tabular text-[#FFB800]">
-                    Speed: {log.speedKmh} km/h · {new Date(log.timestamp).toLocaleString()}
-                  </p>
-                </div>
-                {log.status === 'flagged' ? (
-                  <button
-                    type="button"
-                    onClick={() => resolveSuspiciousLog(log.id)}
-                    className="px-3.5 py-2 rounded-lg bg-[#10B981] text-[#030712] font-semibold"
-                  >
-                    Mark Reviewed
-                  </button>
-                ) : (
-                  <span className="inline-flex items-center gap-1 text-[#10B981] font-semibold">
-                    <CheckCircle2 className="w-4 h-4" />
-                    Cleared
-                  </span>
-                )}
-              </div>
-            ))}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="font-display text-lg font-bold">GPS Velocity & Submission Integrity Monitor</h2>
+            <button
+              type="button"
+              onClick={() => void refreshSuspiciousLogs()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#102E2A]/20 dark:border-white/15 text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Refresh Logs
+            </button>
           </div>
+          {suspiciousLogs.length === 0 ? (
+            <div className="p-6 rounded-xl bg-[#10B981]/10 border border-[#10B981]/25 text-xs text-[#10B981] font-medium flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>No suspicious activity detected — all active GPS & riddle checks look clean.</span>
+            </div>
+          ) : (
+            <div className="space-y-3 text-xs">
+              {suspiciousLogs.map((log) => (
+                <div
+                  key={log.id}
+                  className="p-4 rounded-xl border border-[#102E2A]/15 dark:border-white/10 flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div className="space-y-0.5">
+                    <p className="font-semibold text-sm">
+                      {log.username} · {log.locationName}
+                    </p>
+                    <p className="text-[#030712]/75 dark:text-[#F5F1E8]/75">{log.reason}</p>
+                    <p className="font-mono-tabular text-[#FFB800]">
+                      Speed: {log.speedKmh} km/h · {new Date(log.timestamp).toLocaleString()}
+                    </p>
+                  </div>
+                  {log.status === 'flagged' ? (
+                    <button
+                      type="button"
+                      onClick={() => resolveSuspiciousLog(log.id)}
+                      className="px-3.5 py-2 rounded-lg bg-[#10B981] text-[#030712] font-semibold"
+                    >
+                      Mark Reviewed
+                    </button>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-[#10B981] font-semibold">
+                      <CheckCircle2 className="w-4 h-4" />
+                      Cleared
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

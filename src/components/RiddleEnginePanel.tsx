@@ -5,17 +5,20 @@ import {
   HelpCircle,
   KeyRound,
   Languages,
+  QrCode,
   Send,
   Sparkles,
   Wand2,
 } from 'lucide-react';
-import { syncStampAndLeaderboardToFirestore, syncUserProfileToFirestore } from '../lib/firebase';
 import { useQuestStore } from '../store/questStore';
 import { DifficultyLevel, LanguageCode } from '../types/quest';
-import { calculateLevelFromXp } from '../utils/questLogic';
 import { playClickChime, playTreasureFanfare } from '../utils/soundEffects';
 
-export const RiddleEnginePanel: React.FC = () => {
+interface RiddleEnginePanelProps {
+  onOpenQrScanner?: () => void;
+}
+
+export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({ onOpenQrScanner }) => {
   const {
     player,
     locations,
@@ -32,6 +35,7 @@ export const RiddleEnginePanel: React.FC = () => {
     unlockCheckpoint,
     completeDailyChallenge,
     saveOfflineClues,
+    refreshSuspiciousLogs,
   } = useQuestStore();
 
   const [answerInput, setAnswerInput] = useState('');
@@ -140,21 +144,6 @@ export const RiddleEnginePanel: React.FC = () => {
     }
   };
 
-  const persistUnlockToCloud = async (xpAwarded: number, stampCode: string) => {
-    const state = useQuestStore.getState();
-    if (state.player && !state.player.isDemo) {
-      const nextXp = state.player.xp;
-      const updated = { ...state.player, level: calculateLevelFromXp(nextXp) };
-      await syncUserProfileToFirestore(updated).catch(() => {});
-      const latestStamp = state.stamps[state.stamps.length - 1];
-      if (latestStamp) {
-        await syncStampAndLeaderboardToFirestore(updated, latestStamp, state.stamps.length).catch(() => {});
-      }
-      void stampCode;
-      void xpAwarded;
-    }
-  };
-
   const handleSubmitAnswer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!answerInput.trim()) {
@@ -175,7 +164,8 @@ export const RiddleEnginePanel: React.FC = () => {
           hintsUsed,
           streakDays: player?.streakDays || 1,
           playerCoords: effectiveCoords,
-          demoMode: Boolean(player?.isDemo || demoGpsOverride),
+          remotePreview: Boolean(demoGpsOverride),
+          username: player?.username || 'Guest_Explorer',
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -186,6 +176,7 @@ export const RiddleEnginePanel: React.FC = () => {
 
       if (!data.correct) {
         setStatusFeedback({ type: 'error', message: data.feedback });
+        void refreshSuspiciousLogs();
         return;
       }
 
@@ -208,7 +199,6 @@ export const RiddleEnginePanel: React.FC = () => {
         type: 'success',
         message: `${data.feedback} Earned +${data.xpAwarded} XP!`,
       });
-      await persistUnlockToCloud(data.xpAwarded, data.stampCode);
     } catch {
       setStatusFeedback({
         type: 'error',
@@ -230,6 +220,8 @@ export const RiddleEnginePanel: React.FC = () => {
         body: JSON.stringify({
           locationId: selectedLocation.id,
           qrToken: qrInput.trim(),
+          playerCoords: effectiveCoords,
+          remotePreview: Boolean(demoGpsOverride),
         }),
       });
       const data = await res.json();
@@ -414,7 +406,7 @@ export const RiddleEnginePanel: React.FC = () => {
 
       {/* Optional QR Code Checkpoint Entry */}
       {!isUnlocked && (
-        <form onSubmit={handleVerifyQr} className="flex items-center gap-2 pt-2 border-t border-[#102E2A]/10 dark:border-white/10">
+        <form onSubmit={handleVerifyQr} className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-2 border-t border-[#102E2A]/10 dark:border-white/10">
           <KeyRound className="w-4 h-4 text-[#FFB800] shrink-0" />
           <label htmlFor="qr-token-input" className="sr-only">
             QR Checkpoint Token
@@ -424,9 +416,19 @@ export const RiddleEnginePanel: React.FC = () => {
             type="text"
             value={qrInput}
             onChange={(e) => setQrInput(e.target.value)}
-            placeholder={`Or enter on-site QR code (Demo: ${selectedLocation.qrSecretToken})`}
-            className="flex-1 px-3 py-1.5 rounded-lg border border-[#102E2A]/20 dark:border-white/10 bg-transparent text-xs font-mono-tabular focus:outline-none focus:ring-1 focus:ring-[#FFB800]"
+            placeholder="Enter on-site checkpoint QR token"
+            className="flex-1 min-w-[140px] px-3 py-1.5 rounded-lg border border-[#102E2A]/20 dark:border-white/10 bg-transparent text-xs font-mono-tabular focus:outline-none focus:ring-1 focus:ring-[#FFB800]"
           />
+          {onOpenQrScanner && (
+            <button
+              type="button"
+              onClick={onOpenQrScanner}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/10 whitespace-nowrap shrink-0"
+            >
+              <QrCode className="w-3.5 h-3.5 text-[#10B981]" />
+              Scan QR
+            </button>
+          )}
           <button
             type="submit"
             disabled={verifying}

@@ -7,7 +7,7 @@ import { TreasureMap } from './TreasureMap';
 
 interface QuestWorkspaceProps {
   quotaExceeded: boolean;
-  onOpenScanner: () => void;
+  onOpenScanner: (mode?: 'photo' | 'qr') => void;
 }
 
 export const QuestWorkspace: React.FC<QuestWorkspaceProps> = ({
@@ -19,7 +19,7 @@ export const QuestWorkspace: React.FC<QuestWorkspaceProps> = ({
   const selectedLocation = locations.find((l) => l.id === selectedLocationId) || locations[0];
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 pb-24 space-y-6">
       {/* Horizontal Checkpoint Selector Strip */}
       <div className="flex items-center gap-2 overflow-x-auto pb-2" role="region" aria-label="Darjeeling Checkpoints">
         {locations.map((loc) => {
@@ -77,23 +77,23 @@ export const QuestWorkspace: React.FC<QuestWorkspaceProps> = ({
         </div>
 
         <div className="lg:col-span-5 space-y-5">
-          <RiddleEnginePanel />
+          <RiddleEnginePanel onOpenQrScanner={() => onOpenScanner('qr')} />
 
           {/* AI Landmark Scanner Launcher Card */}
-          <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-[#102E2A] text-[#F5F1E8] p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-[#102E2A] text-[#F5F1E8] p-5 space-y-3">
             <div className="space-y-1">
               <p className="text-sm font-bold flex items-center gap-2">
                 <Camera className="w-4 h-4 text-[#FFB800]" />
                 Gemini Multimodal Landmark Scanner
               </p>
               <p className="text-xs text-[#F5F1E8]/80">
-                Verify arrival with a photo of {selectedLocation.name} fused with your GPS position.
+                Verify arrival with a live camera photo or QR code of {selectedLocation.name}.
               </p>
             </div>
             <button
               type="button"
-              onClick={onOpenScanner}
-              className="px-4 py-2.5 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-xs hover:bg-[#e5a600] whitespace-nowrap shrink-0"
+              onClick={() => onOpenScanner('photo')}
+              className="w-full sm:w-auto px-5 py-2.5 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-xs hover:bg-[#e5a600] whitespace-nowrap"
             >
               Open AI Scanner
             </button>

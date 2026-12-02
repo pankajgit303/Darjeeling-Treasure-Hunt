@@ -18,7 +18,12 @@ import { OfflineIndicator } from './components/PWAInstallButton';
 import { QuestBotWidget } from './components/QuestBotWidget';
 import { QuestWorkspace } from './components/QuestWorkspace';
 import { TreasureUnlockModal } from './components/TreasureUnlockModal';
-import { auth, buildProfileFromFirebaseUser, syncUserProfileToFirestore } from './lib/firebase';
+import {
+  auth,
+  buildProfileFromFirebaseUser,
+  fetchUserProgressFromFirestore,
+  syncUserProfileToFirestore,
+} from './lib/firebase';
 import { useQuestStore } from './store/questStore';
 
 interface ErrorBoundaryState {
@@ -68,10 +73,13 @@ export default function App() {
     introComplete,
     setIntroComplete,
     setAuthenticatedPlayer,
+    setStamps,
+    hydrateWorldData,
   } = useQuestStore();
 
   const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerMode, setScannerMode] = useState<'photo' | 'qr'>('photo');
 
   // Sync ?autostart=1 query param to skip cinematic loading screen when requested
   useEffect(() => {
@@ -80,6 +88,11 @@ export default function App() {
       setIntroComplete(true);
     }
   }, [setIntroComplete]);
+
+  // Hydrate persistent locations, events, leaderboard, anti-cheat logs & live Darjeeling weather
+  useEffect(() => {
+    void hydrateWorldData();
+  }, [hydrateWorldData]);
 
   // Apply light/dark class on <html>
   useEffect(() => {
@@ -93,24 +106,28 @@ export default function App() {
     return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
   }, []);
 
-  // Subscribe once to persistent Firebase Auth sessions
+  // Subscribe once to persistent Firebase Auth sessions and restore Firestore progress
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (fbUser) => {
       if (!fbUser) return;
       const currentPlayer = useQuestStore.getState().player;
-      if (currentPlayer && !currentPlayer.isDemo && currentPlayer.uid === fbUser.uid) {
-        return;
-      }
       const baseProfile = buildProfileFromFirebaseUser(fbUser);
-      setAuthenticatedPlayer(baseProfile);
+      if (!currentPlayer || currentPlayer.isDemo || currentPlayer.uid !== fbUser.uid) {
+        setAuthenticatedPlayer(baseProfile);
+      }
       void syncUserProfileToFirestore(baseProfile)
-        .then((hydrated) => {
+        .then(async (hydrated) => {
           setAuthenticatedPlayer(hydrated);
+          const locs = useQuestStore.getState().locations;
+          const stamps = await fetchUserProgressFromFirestore(fbUser.uid, locs);
+          if (stamps.length > 0) {
+            setStamps(stamps);
+          }
         })
         .catch(() => {});
     });
     return () => unsub();
-  }, [setAuthenticatedPlayer]);
+  }, [setAuthenticatedPlayer, setStamps]);
 
   return (
     <AppErrorBoundary>
@@ -146,7 +163,10 @@ export default function App() {
           {activeView === 'quest' && (
             <QuestWorkspace
               quotaExceeded={quotaExceeded}
-              onOpenScanner={() => setScannerOpen(true)}
+              onOpenScanner={(mode = 'photo') => {
+                setScannerMode(mode);
+                setScannerOpen(true);
+              }}
             />
           )}
           {activeView === 'passport' && <ExplorerPassport />}
@@ -155,7 +175,11 @@ export default function App() {
         </main>
 
         <AuthModal />
-        <LandmarkScannerModal open={scannerOpen} onClose={() => setScannerOpen(false)} />
+        <LandmarkScannerModal
+          open={scannerOpen}
+          initialMode={scannerMode}
+          onClose={() => setScannerOpen(false)}
+        />
         <TreasureUnlockModal />
         <QuestBotWidget />
         <OfflineIndicator />

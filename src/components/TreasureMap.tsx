@@ -11,7 +11,20 @@ import {
   useMap,
   useMapsLibrary,
 } from '@vis.gl/react-google-maps';
-import { Compass, LocateFixed, MapPin, Navigation, Route as RouteIcon, Satellite, Layers } from 'lucide-react';
+import {
+  Car,
+  CloudSun,
+  Compass,
+  Footprints,
+  Layers,
+  LocateFixed,
+  MapPin,
+  Navigation,
+  Route as RouteIcon,
+  Satellite,
+  Star,
+  Sunrise,
+} from 'lucide-react';
 import { DARJEELING_CENTER } from '../data/darjeelingLocations';
 import { useQuestStore } from '../store/questStore';
 import { Coordinates, DestinationLocation } from '../types/quest';
@@ -26,13 +39,33 @@ interface MapsPolyline {
 
 type MapsAdvancedMarkerElement = HTMLElement;
 
+interface PlaceEnrichment {
+  displayName: string;
+  formattedAddress: string;
+  rating?: number;
+  userRatingCount?: number;
+  businessStatus?: string;
+  weekdayDescriptions?: string[];
+  attributions?: Array<{ provider?: string; providerURI?: string }>;
+}
+
 interface RouteOverlayProps {
   origin: Coordinates;
   destination: Coordinates;
-  onRouteComputed: (summary: { distanceMeters: number; durationMinutes: number } | null) => void;
+  travelMode: 'WALKING' | 'DRIVING';
+  onRouteComputed: (summary: {
+    distanceMeters: number;
+    durationMinutes: number;
+    travelMode: 'WALKING' | 'DRIVING';
+  } | null) => void;
 }
 
-const RouteOverlay: React.FC<RouteOverlayProps> = ({ origin, destination, onRouteComputed }) => {
+const RouteOverlay: React.FC<RouteOverlayProps> = ({
+  origin,
+  destination,
+  travelMode,
+  onRouteComputed,
+}) => {
   const map = useMap();
   const routesLib = useMapsLibrary('routes');
   const polylinesRef = useRef<MapsPolyline[]>([]);
@@ -47,8 +80,9 @@ const RouteOverlay: React.FC<RouteOverlayProps> = ({ origin, destination, onRout
     const request = {
       origin,
       destination,
-      travelMode: 'WALKING',
+      travelMode,
       fields: ['path', 'distanceMeters', 'durationMillis', 'viewport'],
+      internalUsageAttributionIds: ['gmp_mcp_codeassist_v1_aistudio'],
     };
 
     const RouteClass = (routesLib as unknown as {
@@ -77,7 +111,7 @@ const RouteOverlay: React.FC<RouteOverlayProps> = ({ origin, destination, onRout
         const created = primary.createPolylines();
         created.forEach((line) => {
           line.setOptions({
-            strokeColor: '#FFB800',
+            strokeColor: travelMode === 'WALKING' ? '#FFB800' : '#10B981',
             strokeOpacity: 0.92,
             strokeWeight: 5,
           });
@@ -91,6 +125,7 @@ const RouteOverlay: React.FC<RouteOverlayProps> = ({ origin, destination, onRout
         onRouteComputed({
           distanceMeters: primary.distanceMeters ?? calculateDistanceMeters(origin, destination),
           durationMinutes: Math.max(1, Math.round((primary.durationMillis ?? 600_000) / 60_000)),
+          travelMode,
         });
       })
       .catch(() => {
@@ -104,7 +139,94 @@ const RouteOverlay: React.FC<RouteOverlayProps> = ({ origin, destination, onRout
       polylinesRef.current.forEach((p) => p.setMap(null));
       polylinesRef.current = [];
     };
-  }, [map, routesLib, origin.lat, origin.lng, destination.lat, destination.lng, onRouteComputed]);
+  }, [map, routesLib, origin.lat, origin.lng, destination.lat, destination.lng, travelMode, onRouteComputed]);
+
+  return null;
+};
+
+interface PlaceLookupHelperProps {
+  selectedLocation: DestinationLocation;
+  onPlaceLoaded: (locId: string, info: PlaceEnrichment | null) => void;
+}
+
+const PlaceLookupHelper: React.FC<PlaceLookupHelperProps> = ({ selectedLocation, onPlaceLoaded }) => {
+  const placesLib = useMapsLibrary('places');
+  const cacheRef = useRef<Record<string, PlaceEnrichment | null>>({});
+
+  useEffect(() => {
+    if (!placesLib) return;
+    if (Object.prototype.hasOwnProperty.call(cacheRef.current, selectedLocation.id)) {
+      onPlaceLoaded(selectedLocation.id, cacheRef.current[selectedLocation.id]);
+      return;
+    }
+
+    const PlaceClass = (placesLib as unknown as {
+      Place?: {
+        searchByText: (req: Record<string, unknown>) => Promise<{
+          places?: Array<{
+            displayName?: string;
+            formattedAddress?: string;
+            rating?: number;
+            userRatingCount?: number;
+            businessStatus?: string;
+            openingHours?: { weekdayDescriptions?: string[] };
+            attributions?: Array<{ provider?: string; providerURI?: string }>;
+          }>;
+        }>;
+      };
+    }).Place;
+
+    if (!PlaceClass?.searchByText) return;
+
+    let cancelled = false;
+    PlaceClass.searchByText({
+      textQuery: `${selectedLocation.name} Darjeeling`,
+      fields: [
+        'displayName',
+        'formattedAddress',
+        'location',
+        'rating',
+        'userRatingCount',
+        'openingHours',
+        'businessStatus',
+      ],
+      locationBias: selectedLocation.coords,
+      maxResultCount: 1,
+      language: 'en',
+      region: 'IN',
+      internalUsageAttributionIds: ['gmp_mcp_codeassist_v1_aistudio'],
+    })
+      .then((res) => {
+        if (cancelled) return;
+        const p = res.places?.[0];
+        if (!p) {
+          cacheRef.current[selectedLocation.id] = null;
+          onPlaceLoaded(selectedLocation.id, null);
+          return;
+        }
+        const info: PlaceEnrichment = {
+          displayName: p.displayName || selectedLocation.name,
+          formattedAddress: p.formattedAddress || 'Darjeeling, West Bengal, India',
+          rating: typeof p.rating === 'number' ? p.rating : undefined,
+          userRatingCount: typeof p.userRatingCount === 'number' ? p.userRatingCount : undefined,
+          businessStatus: p.businessStatus,
+          weekdayDescriptions: p.openingHours?.weekdayDescriptions,
+          attributions: p.attributions,
+        };
+        cacheRef.current[selectedLocation.id] = info;
+        onPlaceLoaded(selectedLocation.id, info);
+      })
+      .catch(() => {
+        if (!cancelled) {
+          cacheRef.current[selectedLocation.id] = null;
+          onPlaceLoaded(selectedLocation.id, null);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [placesLib, selectedLocation, onPlaceLoaded]);
 
   return null;
 };
@@ -158,9 +280,15 @@ interface MapsInnerProps {
   unlockedIds: Set<string>;
   effectiveCoords: Coordinates;
   showRoute: boolean;
+  travelMode: 'WALKING' | 'DRIVING';
   mapType: 'roadmap' | 'hybrid';
   onSelectLocation: (id: string) => void;
-  onRouteComputed: (summary: { distanceMeters: number; durationMinutes: number } | null) => void;
+  onRouteComputed: (summary: {
+    distanceMeters: number;
+    durationMinutes: number;
+    travelMode: 'WALKING' | 'DRIVING';
+  } | null) => void;
+  onPlaceLoaded: (locId: string, info: PlaceEnrichment | null) => void;
   onFallbackRequested: () => void;
 }
 
@@ -170,9 +298,11 @@ const MapsInner: React.FC<MapsInnerProps> = ({
   unlockedIds,
   effectiveCoords,
   showRoute,
+  travelMode,
   mapType,
   onSelectLocation,
   onRouteComputed,
+  onPlaceLoaded,
   onFallbackRequested,
 }) => {
   const isLoaded = useApiIsLoaded();
@@ -223,17 +353,20 @@ const MapsInner: React.FC<MapsInnerProps> = ({
         />
       ))}
 
-      {/* Live / Simulated Player Position Marker */}
+      {/* Live Explorer Position Marker */}
       <AdvancedMarker position={effectiveCoords} zIndex={1200} title="Your Explorer Position">
         <div className="flex items-center justify-center w-8 h-8 rounded-full bg-[#8B5CF6] border-2 border-[#F5F1E8] shadow-lg text-[#F5F1E8]">
           <Navigation className="w-4 h-4" />
         </div>
       </AdvancedMarker>
 
+      <PlaceLookupHelper selectedLocation={selectedLocation} onPlaceLoaded={onPlaceLoaded} />
+
       {showRoute && (
         <RouteOverlay
           origin={effectiveCoords}
           destination={selectedLocation.coords}
+          travelMode={travelMode}
           onRouteComputed={onRouteComputed}
         />
       )}
@@ -266,18 +399,23 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
     playerCoords,
     demoGpsOverride,
     gpsError,
+    liveConditions,
     setPlayerCoords,
     setDemoGpsOverride,
   } = useQuestStore();
 
   const [mapType, setMapType] = useState<'roadmap' | 'hybrid'>('roadmap');
   const [showRoute, setShowRoute] = useState(false);
+  const [travelMode, setTravelMode] = useState<'WALKING' | 'DRIVING'>('WALKING');
   const [routeSummary, setRouteSummary] = useState<{
     distanceMeters: number;
     durationMinutes: number;
+    travelMode: 'WALKING' | 'DRIVING';
   } | null>(null);
+  const [placeDetailsById, setPlaceDetailsById] = useState<Record<string, PlaceEnrichment | null>>({});
   const [useFallbackMap, setUseFallbackMap] = useState(!MAPS_API_KEY || quotaExceeded);
   const [locationConsentGiven, setLocationConsentGiven] = useState(false);
+  const [remoteToolsOpen, setRemoteToolsOpen] = useState(false);
 
   const selectedLocation = useMemo(
     () => locations.find((l) => l.id === selectedLocationId) || locations[0],
@@ -285,9 +423,10 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
   );
   const unlockedIds = useMemo(() => new Set(stamps.map((s) => s.locationId)), [stamps]);
 
-  // Effective explorer coordinates: Demo GPS Override -> Live GPS -> Ghum Station hub
+  // Effective explorer coordinates: Remote Preview Override -> Live GPS -> Darjeeling Center
   const effectiveCoords: Coordinates = demoGpsOverride || playerCoords || DARJEELING_CENTER;
   const directDistance = calculateDistanceMeters(effectiveCoords, selectedLocation.coords);
+  const selectedPlaceInfo = placeDetailsById[selectedLocation.id] || null;
 
   useEffect(() => {
     if (quotaExceeded) setUseFallbackMap(true);
@@ -298,7 +437,11 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
         setPlayerCoords(
-          { lat: pos.coords.latitude, lng: pos.coords.longitude },
+          {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracyMeters: Math.round(pos.coords.accuracy),
+          },
           null
         );
       },
@@ -306,8 +449,8 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
         setPlayerCoords(
           null,
           err.code === err.PERMISSION_DENIED
-            ? 'Location permission declined. Use Demo GPS Teleport below to test checkpoints.'
-            : 'GPS signal unavailable indoors. Demo GPS Teleport is ready.'
+            ? 'Location permission declined. Enable GPS in browser settings or use Remote Explorer Tools.'
+            : 'GPS signal unavailable indoors. You can still preview checkpoints with Remote Explorer Tools.'
         );
       },
       { enableHighAccuracy: true, maximumAge: 10_000, timeout: 10_000 }
@@ -323,17 +466,40 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
     setLocationConsentGiven(true);
   };
 
-  const handleDemoTeleport = () => {
+  const handleRemoteArrival = () => {
     setDemoGpsOverride({
       lat: selectedLocation.coords.lat + 0.00015,
       lng: selectedLocation.coords.lng - 0.00012,
     });
   };
 
-  const googleMapsDirectionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${selectedLocation.coords.lat},${selectedLocation.coords.lng}`;
+  const handlePlaceLoaded = useCallback((locId: string, info: PlaceEnrichment | null) => {
+    setPlaceDetailsById((prev) => ({ ...prev, [locId]: info }));
+  }, []);
+
+  const googleMapsDirectionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${selectedLocation.coords.lat},${selectedLocation.coords.lng}&travelmode=${travelMode.toLowerCase()}`;
 
   return (
     <div className="rounded-xl border border-[#102E2A]/20 dark:border-white/10 bg-white dark:bg-[#0B1416] overflow-hidden">
+      {/* Live Meteorological Conditions Header Strip */}
+      {liveConditions && (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 bg-[#102E2A] text-[#F5F1E8] text-xs border-b border-white/10">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-[#FFB800]">
+              <CloudSun className="w-3.5 h-3.5" />
+              Darjeeling Live: {liveConditions.temperatureC}°C · {liveConditions.conditionLabel}
+            </span>
+            <span className="text-[#F5F1E8]/75 font-mono-tabular">
+              Visibility {liveConditions.visibilityKm} km · Wind {liveConditions.windKmh} km/h
+            </span>
+          </div>
+          <span className="inline-flex items-center gap-1 text-[#10B981] font-mono-tabular">
+            <Sunrise className="w-3.5 h-3.5" />
+            Sunrise {liveConditions.sunriseLocal} IST
+          </span>
+        </div>
+      )}
+
       {/* Map Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-[#102E2A]/15 dark:border-white/10">
         <div className="flex items-center gap-3">
@@ -344,6 +510,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
             </h3>
             <p className="text-xs text-[#102E2A]/75 dark:text-[#F5F1E8]/65 font-mono-tabular">
               Target: {selectedLocation.name} · {formatDistance(directDistance)} away
+              {playerCoords?.accuracyMeters ? ` · GPS ±${playerCoords.accuracyMeters}m` : ''}
             </p>
           </div>
         </div>
@@ -352,19 +519,14 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
           <button
             type="button"
             onClick={handleEnableGps}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10 transition-colors whitespace-nowrap shrink-0"
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+              playerCoords
+                ? 'bg-[#10B981]/15 text-[#10B981] border-[#10B981]/35'
+                : 'border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10'
+            }`}
           >
             <LocateFixed className="w-3.5 h-3.5 text-[#10B981]" />
-            {locationConsentGiven ? 'Live GPS Active' : 'Enable Live GPS'}
-          </button>
-
-          <button
-            type="button"
-            onClick={handleDemoTeleport}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#8B5CF6]/15 text-[#8B5CF6] border border-[#8B5CF6]/30 hover:bg-[#8B5CF6]/25 transition-colors whitespace-nowrap shrink-0"
-          >
-            <MapPin className="w-3.5 h-3.5" />
-            Demo GPS: Arrive Here
+            {playerCoords ? 'GPS Locked' : locationConsentGiven ? 'GPS Active' : 'Enable Live GPS'}
           </button>
 
           <button
@@ -380,6 +542,35 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
             {showRoute ? 'Hide Route' : 'Show Route'}
           </button>
 
+          {showRoute && (
+            <div className="inline-flex rounded-lg border border-[#102E2A]/20 dark:border-white/15 overflow-hidden text-xs">
+              <button
+                type="button"
+                onClick={() => setTravelMode('WALKING')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 font-medium ${
+                  travelMode === 'WALKING'
+                    ? 'bg-[#102E2A] text-[#F5F1E8]'
+                    : 'hover:bg-black/5 dark:hover:bg-white/5'
+                }`}
+              >
+                <Footprints className="w-3.5 h-3.5" />
+                Walk
+              </button>
+              <button
+                type="button"
+                onClick={() => setTravelMode('DRIVING')}
+                className={`inline-flex items-center gap-1 px-2.5 py-1.5 font-medium ${
+                  travelMode === 'DRIVING'
+                    ? 'bg-[#102E2A] text-[#F5F1E8]'
+                    : 'hover:bg-black/5 dark:hover:bg-white/5'
+                }`}
+              >
+                <Car className="w-3.5 h-3.5" />
+                Drive
+              </button>
+            </div>
+          )}
+
           {!useFallbackMap && (
             <button
               type="button"
@@ -394,20 +585,56 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
               ) : (
                 <>
                   <Layers className="w-3.5 h-3.5" />
-                  Terrain Map
+                  Terrain
                 </>
               )}
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => setRemoteToolsOpen((prev) => !prev)}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10 transition-colors whitespace-nowrap shrink-0"
+          >
+            <MapPin className="w-3.5 h-3.5 text-[#8B5CF6]" />
+            Remote Preview
+          </button>
         </div>
       </div>
 
-      {/* Consent / GPS Status Notice */}
+      {/* Collapsible Remote Explorer GPS Preview Drawer */}
+      {remoteToolsOpen && (
+        <div className="px-4 py-2.5 text-xs bg-[#8B5CF6]/10 border-b border-[#8B5CF6]/25 flex flex-wrap items-center justify-between gap-3">
+          <span className="text-[#030712]/80 dark:text-[#F5F1E8]/85">
+            Exploring away from Darjeeling? Simulate standing at <strong>{selectedLocation.name}</strong> to preview geofenced check-ins.
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleRemoteArrival}
+              className="px-3 py-1 rounded-md bg-[#8B5CF6] text-white font-semibold hover:opacity-90"
+            >
+              Check In Remotely Here
+            </button>
+            {demoGpsOverride && (
+              <button
+                type="button"
+                onClick={() => setDemoGpsOverride(null)}
+                className="underline text-[#FFB800] font-medium"
+              >
+                Clear Preview
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Active GPS / Remote Status Notice */}
       {(gpsError || demoGpsOverride) && (
         <div className="px-4 py-2 text-xs bg-[#102E2A]/10 dark:bg-[#102E2A]/60 text-[#030712] dark:text-[#F5F1E8]/85 flex items-center justify-between gap-3 border-b border-white/10">
           <span>
             {demoGpsOverride
-              ? `Demo GPS positioned within ${directDistance}m of ${selectedLocation.name} for hackathon verification.`
+              ? `Remote preview active · Positioned ${directDistance}m from ${selectedLocation.name}.`
               : gpsError}
           </span>
           {demoGpsOverride && (
@@ -416,18 +643,18 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
               onClick={() => setDemoGpsOverride(null)}
               className="underline text-[#FFB800] whitespace-nowrap shrink-0"
             >
-              Clear Demo GPS
+              Return to Real GPS
             </button>
           )}
         </div>
       )}
 
-      {/* Explicit sized Map Viewport (CF2 compliance) */}
+      {/* Explicit sized Map Viewport */}
       <div className="relative w-full h-[420px] lg:h-[490px] bg-[#0B1416]">
         {!useFallbackMap && MAPS_API_KEY ? (
           <APIProvider
             apiKey={MAPS_API_KEY}
-            libraries={['marker', 'routes']}
+            libraries={['marker', 'routes', 'places']}
             language="en"
             region="IN"
           >
@@ -437,14 +664,16 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
               unlockedIds={unlockedIds}
               effectiveCoords={effectiveCoords}
               showRoute={showRoute}
+              travelMode={travelMode}
               mapType={mapType}
               onSelectLocation={selectLocation}
               onRouteComputed={setRouteSummary}
+              onPlaceLoaded={handlePlaceLoaded}
               onFallbackRequested={() => setUseFallbackMap(true)}
             />
           </APIProvider>
         ) : (
-          /* Interactive Topographic SVG Map Fallback when offline or quota-capped */
+          /* Interactive Topographic Offline Ridge Map when offline or quota-capped */
           <div className="relative w-full h-full bg-gradient-to-br from-[#102E2A] via-[#0B1819] to-[#030712] p-5 flex flex-col justify-between">
             <div className="flex items-center justify-between text-xs text-[#F5F1E8]/75">
               <span>Topographic Offline Ridge Map · Darjeeling (26.99°N – 27.05°N)</span>
@@ -474,7 +703,6 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                 strokeDasharray="8 6"
               />
               {locations.map((loc) => {
-                // Project lat/lng cleanly onto SVG viewport
                 const x = ((loc.coords.lng - 88.228) / (88.29 - 88.228)) * 700 + 50;
                 const y = (1 - (loc.coords.lat - 26.99) / (27.055 - 26.99)) * 340 + 35;
                 const isSelected = loc.id === selectedLocation.id;
@@ -530,6 +758,32 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
         )}
       </div>
 
+      {/* Live Google Places Enrichment Strip */}
+      {selectedPlaceInfo && (
+        <div className="px-4 py-2.5 bg-[#102E2A]/8 dark:bg-white/5 border-t border-[#102E2A]/15 dark:border-white/10 text-xs flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-3 min-w-0">
+            {selectedPlaceInfo.rating !== undefined && (
+              <span className="inline-flex items-center gap-1 font-semibold text-[#FFB800]">
+                <Star className="w-3.5 h-3.5 fill-[#FFB800]" />
+                {selectedPlaceInfo.rating.toFixed(1)}
+                {selectedPlaceInfo.userRatingCount ? ` (${selectedPlaceInfo.userRatingCount.toLocaleString()})` : ''}
+              </span>
+            )}
+            <span className="truncate text-[#030712]/80 dark:text-[#F5F1E8]/80">
+              {selectedPlaceInfo.formattedAddress}
+            </span>
+            {selectedPlaceInfo.businessStatus === 'OPERATIONAL' && (
+              <span className="text-[#10B981] font-medium">Open / Operational</span>
+            )}
+          </div>
+          {selectedPlaceInfo.attributions && selectedPlaceInfo.attributions.length > 0 && (
+            <span className="text-[11px] text-[#030712]/55 dark:text-[#F5F1E8]/55">
+              {selectedPlaceInfo.attributions.map((a) => a.provider).filter(Boolean).join(', ')}
+            </span>
+          )}
+        </div>
+      )}
+
       {/* Bottom Route Telemetry Strip */}
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-[#F5F1E8]/60 dark:bg-[#081012] border-t border-[#102E2A]/15 dark:border-white/10 text-xs">
         <div className="flex flex-wrap items-center gap-4 text-[#030712]/80 dark:text-[#F5F1E8]/80 font-mono-tabular">
@@ -539,7 +793,8 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
           <span>Radius: {selectedLocation.checkpointRadiusMeters} m</span>
           {routeSummary && (
             <span className="text-[#10B981] font-semibold">
-              Walking Route: {formatDistance(routeSummary.distanceMeters)} · ~{routeSummary.durationMinutes} min
+              {routeSummary.travelMode === 'WALKING' ? 'Walking' : 'Driving'} Route:{' '}
+              {formatDistance(routeSummary.distanceMeters)} · ~{routeSummary.durationMinutes} min
             </span>
           )}
         </div>

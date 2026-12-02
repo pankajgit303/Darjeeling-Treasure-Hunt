@@ -7,6 +7,24 @@ export type AppView = 'home' | 'dashboard' | 'quest' | 'passport' | 'leaderboard
 export interface Coordinates {
   lat: number;
   lng: number;
+  accuracyMeters?: number;
+}
+
+export interface LiveWeatherConditions {
+  latitude: number;
+  longitude: number;
+  temperatureC: number;
+  apparentTempC: number;
+  humidityPct: number;
+  cloudCoverPct: number;
+  windKmh: number;
+  visibilityKm: number;
+  weatherCode: number;
+  conditionLabel: string;
+  sunriseLocal: string;
+  sunsetLocal: string;
+  fetchedAt: string;
+  source: 'open-meteo';
 }
 
 export interface DestinationLocation {
