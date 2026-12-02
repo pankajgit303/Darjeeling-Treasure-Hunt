@@ -35,7 +35,10 @@ export interface PersistedWorldState {
   submissions: SuspiciousSubmissionLog[];
 }
 
-const DATA_DIR = path.resolve(process.cwd(), '.data');
+const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const DATA_DIR = IS_SERVERLESS
+  ? path.join('/tmp', '.data')
+  : path.resolve(process.cwd(), '.data');
 const DATA_FILE = path.join(DATA_DIR, 'world-state.json');
 
 export function describeWmoWeatherCode(code: number): string {

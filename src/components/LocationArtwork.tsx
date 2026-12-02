@@ -29,7 +29,7 @@ export const LocationArtwork: React.FC<LocationArtworkProps> = ({
   className = '',
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
-  const palette = VARIANT_PALETTES[location.artworkVariant];
+  const palette = VARIANT_PALETTES[location.artworkVariant] || VARIANT_PALETTES.station;
 
   if (!revealed) {
     return (

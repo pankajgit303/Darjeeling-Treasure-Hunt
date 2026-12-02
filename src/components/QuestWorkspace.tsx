@@ -1,5 +1,6 @@
 import React from 'react';
 import { Camera, CheckCircle2, Lock, Mountain } from 'lucide-react';
+import { DARJEELING_LOCATIONS } from '../data/darjeelingLocations';
 import { useQuestStore } from '../store/questStore';
 import { LocationArtwork } from './LocationArtwork';
 import { RiddleEnginePanel } from './RiddleEnginePanel';
@@ -15,8 +16,10 @@ export const QuestWorkspace: React.FC<QuestWorkspaceProps> = ({
   onOpenScanner,
 }) => {
   const { locations, selectedLocationId, selectLocation, stamps, solvedRiddleIds } = useQuestStore();
+  const safeLocations = locations.length > 0 ? locations : DARJEELING_LOCATIONS;
   const unlockedIds = new Set(stamps.map((s) => s.locationId));
-  const selectedLocation = locations.find((l) => l.id === selectedLocationId) || locations[0];
+  const selectedLocation =
+    safeLocations.find((l) => l.id === selectedLocationId) || safeLocations[0];
   const isSelectedUnlocked = unlockedIds.has(selectedLocation.id);
   const isRiddleSolved = solvedRiddleIds.includes(selectedLocation.id);
 

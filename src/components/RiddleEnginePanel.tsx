@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Camera, CheckCircle2, Download, HelpCircle, KeyRound, Languages, QrCode, Send, Sparkles, Wand2 } from 'lucide-react';
+import { DARJEELING_LOCATIONS } from '../data/darjeelingLocations';
 import { useQuestStore } from '../store/questStore';
 import { DifficultyLevel, LanguageCode } from '../types/quest';
 import { playClickChime, playTreasureFanfare } from '../utils/soundEffects';
@@ -45,7 +46,10 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
   } | null>(null);
 
   const selectedLocation = useMemo(
-    () => locations.find((l) => l.id === selectedLocationId) || locations[0],
+    () =>
+      locations.find((l) => l.id === selectedLocationId) ||
+      locations[0] ||
+      DARJEELING_LOCATIONS[0],
     [locations, selectedLocationId]
   );
 
@@ -211,7 +215,7 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
           remotePreview: Boolean(demoGpsOverride),
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (res.ok && data.verified) {
         markRiddleSolved(selectedLocation.id);
         playClickChime(soundMuted);
@@ -224,9 +228,14 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
       } else {
         setStatusFeedback({
           type: 'error',
-          message: 'QR token did not match this checkpoint.',
+          message: data.error || 'QR token did not match this checkpoint.',
         });
       }
+    } catch {
+      setStatusFeedback({
+        type: 'error',
+        message: 'Unable to reach verification server. Please check your connection.',
+      });
     } finally {
       setVerifying(false);
     }

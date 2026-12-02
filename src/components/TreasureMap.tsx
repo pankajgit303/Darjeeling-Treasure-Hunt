@@ -35,12 +35,14 @@ import {
   TrainFront,
   X,
 } from 'lucide-react';
-import { DARJEELING_CENTER } from '../data/darjeelingLocations';
+import { DARJEELING_CENTER, DARJEELING_LOCATIONS } from '../data/darjeelingLocations';
 import { useQuestStore } from '../store/questStore';
 import { Coordinates, DestinationLocation } from '../types/quest';
 import { calculateDistanceMeters, formatDistance } from '../utils/questLogic';
 
-const MAPS_API_KEY = (import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) || '';
+const RAW_MAPS_KEY = ((import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) || '').trim();
+const MAPS_API_KEY =
+  RAW_MAPS_KEY && RAW_MAPS_KEY !== 'undefined' && RAW_MAPS_KEY !== 'null' ? RAW_MAPS_KEY : '';
 const INTERNAL_ATTRIBUTION_IDS = ['gmp_mcp_codeassist_v1_aistudio'];
 
 type TravelModeOption = 'WALKING' | 'DRIVING' | 'TWO_WHEELER';
@@ -1007,9 +1009,10 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
   const [searchedPin, setSearchedPin] = useState<NearbyPlacePin | null>(null);
   const [cameraCommand, setCameraCommand] = useState<CameraCommand | null>(null);
 
+  const safeLocations = locations.length > 0 ? locations : DARJEELING_LOCATIONS;
   const selectedLocation = useMemo(
-    () => locations.find((l) => l.id === selectedLocationId) || locations[0],
-    [locations, selectedLocationId]
+    () => safeLocations.find((l) => l.id === selectedLocationId) || safeLocations[0],
+    [safeLocations, selectedLocationId]
   );
   const unlockedIds = useMemo(() => new Set(stamps.map((s) => s.locationId)), [stamps]);
   const isSelectedUnlocked = unlockedIds.has(selectedLocation.id);
@@ -1088,6 +1091,10 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
     setSearchedPin(pin);
     setSearchQuery(pin.displayName);
     setCameraCommand({ type: 'point', point: pin.position, nonce: Date.now() });
+  }, []);
+
+  const handleFallbackRequested = useCallback(() => {
+    setUseFallbackMap(true);
   }, []);
 
   const issueCameraCommand = (type: CameraCommand['type']) => {
@@ -1438,7 +1445,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
             region="IN"
           >
             <MapsInner
-              locations={locations}
+              locations={safeLocations}
               selectedLocation={selectedLocation}
               unlockedIds={unlockedIds}
               effectiveCoords={effectiveCoords}
@@ -1457,7 +1464,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
               onSuggestionsChanged={setSearchSuggestions}
               onNearbyPinsLoaded={handleNearbyLoaded}
               onSearchPinSelected={handleSearchPinSelected}
-              onFallbackRequested={() => setUseFallbackMap(true)}
+              onFallbackRequested={handleFallbackRequested}
             />
           </APIProvider>
         ) : (
