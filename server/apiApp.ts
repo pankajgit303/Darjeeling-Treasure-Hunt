@@ -531,8 +531,6 @@ export function createApiApp(): express.Express {
         playerCoords,
         prevCoords,
         elapsedSeconds = 60,
-        remotePreview = false,
-        demoMode = false,
         username = 'Explorer',
       } = req.body as {
         locationId?: string;
@@ -543,8 +541,6 @@ export function createApiApp(): express.Express {
         playerCoords?: Coordinates | null;
         prevCoords?: Coordinates | null;
         elapsedSeconds?: number;
-        remotePreview?: boolean;
-        demoMode?: boolean;
         username?: string;
       };
 
@@ -621,7 +617,7 @@ export function createApiApp(): express.Express {
       const potentialXp = computeRewardXp(target.baseXp, difficulty, hintsUsed, streakDays);
 
       let distanceMeters: number | null = null;
-      let gpsVerified = Boolean(remotePreview || demoMode);
+      let gpsVerified = false;
       let suspicious = false;
       let speedKmh = 0;
 
@@ -630,7 +626,7 @@ export function createApiApp(): express.Express {
         if (distanceMeters <= target.checkpointRadiusMeters) {
           gpsVerified = true;
         }
-        if (!remotePreview && !demoMode && prevCoords) {
+        if (prevCoords) {
           const jump = detectSuspiciousJump(prevCoords, playerCoords, elapsedSeconds);
           suspicious = jump.suspicious;
           speedKmh = jump.speedKmh;
@@ -662,20 +658,18 @@ export function createApiApp(): express.Express {
     }
   });
 
-  // 4. Server-Side GPS + QR Verification
+  // 4. Server-Side Real-World GPS + QR Verification
   app.post('/api/checkpoints/verify-gps', (req, res) => {
     const {
       locationId,
       playerCoords,
       qrToken,
-      remotePreview = false,
-      demoMode = false,
+      username = 'Explorer',
     } = req.body as {
       locationId?: string;
       playerCoords?: Coordinates | null;
       qrToken?: string;
-      remotePreview?: boolean;
-      demoMode?: boolean;
+      username?: string;
     };
     const target = locationId ? worldStore.getLocationTarget(locationId) : undefined;
     if (!target) {
@@ -683,46 +677,58 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    if (qrToken && qrToken.trim().toUpperCase() === target.qrSecretToken) {
-      res.json({
-        verified: true,
-        method: 'qr',
-        distanceMeters: 0,
-        stampCode: target.stampCode,
-        historyExplanation: target.verifiedFacts,
+    if (!playerCoords || typeof playerCoords.lat !== 'number' || typeof playerCoords.lng !== 'number') {
+      res.status(400).json({
+        error: 'Live GPS coordinates unavailable. Enable location permissions on your device.',
       });
-      return;
-    }
-
-    if (remotePreview || demoMode) {
-      res.json({
-        verified: true,
-        method: 'demo',
-        distanceMeters: 12,
-        stampCode: target.stampCode,
-        historyExplanation: target.verifiedFacts,
-      });
-      return;
-    }
-
-    if (!playerCoords) {
-      res.status(400).json({ error: 'GPS coordinates unavailable. Enable location permissions.' });
       return;
     }
 
     const distanceMeters = calculateDistanceMeters(playerCoords, target.coords);
-    const verified = distanceMeters <= target.checkpointRadiusMeters;
+    const inGeofence = distanceMeters <= target.checkpointRadiusMeters;
+
+    if (qrToken && qrToken.trim().toUpperCase() === target.qrSecretToken) {
+      if (!inGeofence) {
+        if (distanceMeters > 2000) {
+          worldStore.recordSubmissionLog({
+            username,
+            locationName: target.canonicalName,
+            reason: `Remote QR verification attempt from ${distanceMeters}m away`,
+            speedKmh: 0,
+            status: 'flagged',
+          });
+        }
+        res.status(403).json({
+          verified: false,
+          method: 'qr',
+          distanceMeters,
+          requiredRadiusMeters: target.checkpointRadiusMeters,
+          error: `QR matched, but your GPS is ${distanceMeters}m away. Stand within ${target.checkpointRadiusMeters}m of the checkpoint.`,
+        });
+        return;
+      }
+
+      res.json({
+        verified: true,
+        method: 'qr',
+        distanceMeters,
+        stampCode: target.stampCode,
+        historyExplanation: target.verifiedFacts,
+      });
+      return;
+    }
+
     res.json({
-      verified,
+      verified: inGeofence,
       method: 'gps',
       distanceMeters,
       requiredRadiusMeters: target.checkpointRadiusMeters,
-      stampCode: verified ? target.stampCode : null,
-      historyExplanation: verified ? target.verifiedFacts : null,
+      stampCode: inGeofence ? target.stampCode : null,
+      historyExplanation: inGeofence ? target.verifiedFacts : null,
     });
   });
 
-  // 5. Gemini Multimodal AI Landmark Scanner (Photo Verification -> Awards XP Credit)
+  // 5. Gemini Multimodal AI Landmark Scanner (Real GPS Geofence + Vision Verification -> Awards XP Credit)
   app.post('/api/landmarks/scan', async (req, res) => {
     try {
       const {
@@ -733,8 +739,7 @@ export function createApiApp(): express.Express {
         hintsUsed = 0,
         streakDays = 1,
         playerCoords,
-        remotePreview = false,
-        demoMode = false,
+        username = 'Explorer',
       } = req.body as {
         locationId?: string;
         imageBase64?: string;
@@ -743,8 +748,7 @@ export function createApiApp(): express.Express {
         hintsUsed?: number;
         streakDays?: number;
         playerCoords?: Coordinates | null;
-        remotePreview?: boolean;
-        demoMode?: boolean;
+        username?: string;
       };
 
       const target = locationId ? worldStore.getLocationTarget(locationId) : undefined;
@@ -756,30 +760,41 @@ export function createApiApp(): express.Express {
         res.status(400).json({ error: 'Please capture or upload a landmark photograph first.' });
         return;
       }
+      if (!playerCoords || typeof playerCoords.lat !== 'number' || typeof playerCoords.lng !== 'number') {
+        res.status(400).json({
+          error: 'Live GPS coordinates are required to verify your physical arrival at the checkpoint.',
+        });
+        return;
+      }
+
+      const distanceMeters = calculateDistanceMeters(playerCoords, target.coords);
+      const gpsOk = distanceMeters <= target.checkpointRadiusMeters;
+      if (!gpsOk) {
+        if (distanceMeters > 5000) {
+          worldStore.recordSubmissionLog({
+            username,
+            locationName: target.canonicalName,
+            reason: `Off-site photo check-in attempt from ${distanceMeters}m away`,
+            speedKmh: 0,
+            status: 'flagged',
+          });
+        }
+        res.status(403).json({
+          error: `You are ${distanceMeters}m away from this checkpoint. Move within ${target.checkpointRadiusMeters}m of the landmark to verify your location.`,
+          distanceMeters,
+          requiredRadiusMeters: target.checkpointRadiusMeters,
+          gpsVerified: false,
+          checkpointUnlocked: false,
+        });
+        return;
+      }
 
       const xpAwarded = computeRewardXp(target.baseXp, difficulty, hintsUsed, streakDays);
-      const distanceMeters = playerCoords
-        ? calculateDistanceMeters(playerCoords, target.coords)
-        : null;
-      const gpsOk =
-        Boolean(remotePreview || demoMode) ||
-        (distanceMeters !== null && distanceMeters <= target.checkpointRadiusMeters);
-
       const ai = getGeminiClient();
       if (!ai) {
-        res.json({
-          detectedLandmark: target.canonicalName,
-          matchesExpected: true,
-          confidence: 100,
-          historicalSignificance: target.verifiedFacts,
-          culturalInformation: 'Photo submitted and logged for this Darjeeling heritage checkpoint.',
-          feedback: 'Location photo submitted! Your XP credit and passport stamp are unlocked.',
-          gpsVerified: gpsOk,
-          distanceMeters,
-          xpAwarded,
-          stampCode: target.stampCode,
-          historyExplanation: target.verifiedFacts,
-          checkpointUnlocked: true,
+        res.status(503).json({
+          error: 'GEMINI_API_KEY is not configured on the server. Photo verification requires Gemini Vision.',
+          code: 'GEMINI_NOT_CONFIGURED',
         });
         return;
       }
@@ -840,7 +855,7 @@ export function createApiApp(): express.Express {
         feedback: string;
       };
 
-      const checkpointUnlocked = Boolean(analysis.matchesExpected && analysis.confidence >= 55);
+      const checkpointUnlocked = Boolean(gpsOk && analysis.matchesExpected && analysis.confidence >= 55);
 
       res.json({
         ...analysis,

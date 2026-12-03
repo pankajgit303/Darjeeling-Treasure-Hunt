@@ -114,8 +114,8 @@ export function evaluateLevelBadges(
   stamps: PassportStamp[],
   totalLocations: number
 ): EvaluatedLevelBadge[] {
-  const recipientName = player?.username?.trim() || 'Guest Explorer';
-  const passportId = player?.passportId || 'GHUM26-GUEST';
+  const recipientName = player?.username?.trim() || 'Darjeeling Explorer';
+  const passportId = player?.passportId || 'GHUM26-EXP';
   const currentLevel = player?.level ?? 1;
   const currentXp = player?.xp ?? 0;
   const stampsCount = stamps.length;

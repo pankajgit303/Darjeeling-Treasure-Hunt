@@ -39,6 +39,34 @@ test('createApiApp and Vercel api/index handler serve API routes cleanly in serv
 
       const flaggedRes = await fetch(`${baseUrl}/api/index?__vercel_path=submissions/flagged`);
       assert.equal(flaggedRes.status, 200);
+
+      // Verify real-world GPS enforcement (no demoMode or remotePreview bypasses)
+      const noGpsVerifyRes = await fetch(`${baseUrl}/api/index?__vercel_path=checkpoints/verify-gps`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          locationId: 'batasia-loop',
+          remotePreview: true,
+          demoMode: true,
+        }),
+      });
+      assert.equal(noGpsVerifyRes.status, 400);
+
+      const farGpsScanRes = await fetch(`${baseUrl}/api/index?__vercel_path=landmarks/scan`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          locationId: 'batasia-loop',
+          imageBase64: 'data:image/jpeg;base64,AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
+          playerCoords: { lat: 28.6139, lng: 77.209 },
+          remotePreview: true,
+          demoMode: true,
+        }),
+      });
+      assert.equal(farGpsScanRes.status, 403);
+      const farScanJson = (await farGpsScanRes.json()) as { checkpointUnlocked: boolean; gpsVerified: boolean };
+      assert.equal(farScanJson.checkpointUnlocked, false);
+      assert.equal(farScanJson.gpsVerified, false);
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }

@@ -63,7 +63,7 @@ export interface PassportStamp {
   stampCode: string;
   unlockedAt: string;
   xpAwarded: number;
-  method: 'riddle+gps' | 'scanner+gps' | 'qr' | 'demo';
+  method: 'riddle+gps' | 'scanner+gps' | 'qr';
   elevationMeters: number;
 }
 
@@ -143,7 +143,7 @@ export interface PlayerProfile {
   adventureMode: AdventureMode;
   difficulty: DifficultyLevel;
   language: LanguageCode;
-  isDemo: boolean;
+  emailVerified?: boolean;
   isAdmin: boolean;
   teamId?: string;
   teamName?: string;

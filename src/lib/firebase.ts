@@ -3,9 +3,11 @@ import {
   createUserWithEmailAndPassword,
   getAuth,
   GoogleAuthProvider,
+  sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
-  signOut,
   signInWithPopup,
+  signOut,
   updateProfile,
   User,
 } from 'firebase/auth';
@@ -45,7 +47,13 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 
-export const BOOTSTRAP_ADMIN_EMAIL = 'pankajsingha480@gmail.com';
+export const BOOTSTRAP_ADMIN_EMAIL = 'pankajsingha303@gmail.com';
+export const BOOTSTRAP_ADMIN_EMAILS = ['pankajsingha303@gmail.com'];
+
+export function isBootstrapAdminEmail(email?: string | null, emailVerified?: boolean): boolean {
+  if (!emailVerified || !email) return false;
+  return BOOTSTRAP_ADMIN_EMAILS.includes(email.trim().toLowerCase());
+}
 
 export enum OperationType {
   CREATE = 'create',
@@ -113,14 +121,57 @@ export async function testFirestoreConnection(): Promise<boolean> {
 
 void testFirestoreConnection();
 
+export function formatFirebaseAuthError(err: unknown): string {
+  const raw = err instanceof Error ? err.message : String(err);
+  if (raw.includes('auth/invalid-credential') || raw.includes('auth/wrong-password') || raw.includes('auth/user-not-found')) {
+    return 'Invalid email or password. Please check your credentials and try again.';
+  }
+  if (raw.includes('auth/email-already-in-use')) {
+    return 'An account with this email already exists. Switch to Email Sign In to log in.';
+  }
+  if (raw.includes('auth/weak-password')) {
+    return 'Password must be at least 6 characters long.';
+  }
+  if (raw.includes('auth/invalid-email')) {
+    return 'Please enter a valid email address.';
+  }
+  if (raw.includes('auth/popup-closed-by-user')) {
+    return 'Google Sign-In popup was closed before completing authentication.';
+  }
+  if (raw.includes('auth/popup-blocked')) {
+    return 'Browser blocked the Google Sign-In popup. Please allow popups for this site and retry.';
+  }
+  if (raw.includes('auth/cancelled-popup-request')) {
+    return 'Sign-in popup was superseded. Please try again.';
+  }
+  if (raw.includes('auth/operation-not-allowed')) {
+    return 'This sign-in provider is not enabled yet in Firebase Authentication Console (enable Email/Password and Google sign-in methods).';
+  }
+  if (raw.includes('auth/too-many-requests')) {
+    return 'Too many attempts. Please wait a moment before trying again.';
+  }
+  if (raw.includes('auth/unauthorized-domain')) {
+    const host =
+      typeof window !== 'undefined' && window.location?.hostname
+        ? window.location.hostname
+        : 'this domain';
+    return `Domain "${host}" is not authorized for Firebase Authentication yet. Complete AI Studio Firebase setup or add "${host}" under Firebase Console → Authentication → Settings → Authorized domains.`;
+  }
+  if (raw.includes('auth/network-request-failed')) {
+    return 'Network error reaching Firebase Authentication. Check your internet connection.';
+  }
+  return raw || 'Authentication failed.';
+}
+
 export async function signInWithGooglePopup(): Promise<User> {
   const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
   const result = await signInWithPopup(auth, provider);
   return result.user;
 }
 
 export async function signInWithEmailCredentials(email: string, password: string): Promise<User> {
-  const result = await signInWithEmailAndPassword(auth, email, password);
+  const result = await signInWithEmailAndPassword(auth, email.trim(), password);
   return result.user;
 }
 
@@ -129,9 +180,35 @@ export async function registerWithEmailCredentials(
   password: string,
   username: string
 ): Promise<User> {
-  const result = await createUserWithEmailAndPassword(auth, email, password);
-  await updateProfile(result.user, { displayName: username.trim().slice(0, 48) });
+  const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+  const cleanName = username.trim().slice(0, 48) || email.split('@')[0] || 'Himalayan Explorer';
+  await updateProfile(result.user, { displayName: cleanName });
+  await sendEmailVerification(result.user).catch(() => {});
   return result.user;
+}
+
+export async function sendPasswordReset(email: string): Promise<void> {
+  await sendPasswordResetEmail(auth, email.trim());
+}
+
+export async function resendVerificationEmail(): Promise<void> {
+  if (!auth.currentUser) {
+    throw new Error('Sign in first to resend a verification email.');
+  }
+  await sendEmailVerification(auth.currentUser);
+}
+
+export async function refreshFirebaseUser(): Promise<User | null> {
+  if (!auth.currentUser) return null;
+  await auth.currentUser.reload();
+  return auth.currentUser;
+}
+
+export async function updateFirebaseDisplayName(displayName: string): Promise<void> {
+  if (!auth.currentUser) return;
+  const cleanName = displayName.trim().slice(0, 48);
+  if (!cleanName) return;
+  await updateProfile(auth.currentUser, { displayName: cleanName }).catch(() => {});
 }
 
 export async function signOutFirebase(): Promise<void> {
@@ -149,10 +226,23 @@ export async function uploadPlayerAvatar(uid: string, file: File): Promise<strin
   return url;
 }
 
+export async function resolveAdminStatus(user: User): Promise<boolean> {
+  if (!user.emailVerified) return false;
+  if (isBootstrapAdminEmail(user.email, user.emailVerified)) {
+    return true;
+  }
+  try {
+    const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+    return adminSnap.exists();
+  } catch {
+    return false;
+  }
+}
+
 const profileSyncInFlight = new Map<string, Promise<PlayerProfile>>();
 
 export async function syncUserProfileToFirestore(profile: PlayerProfile): Promise<PlayerProfile> {
-  if (!auth.currentUser || profile.isDemo) return profile;
+  if (!auth.currentUser) return profile;
   const uid = auth.currentUser.uid;
 
   const existingPromise = profileSyncInFlight.get(uid);
@@ -161,10 +251,17 @@ export async function syncUserProfileToFirestore(profile: PlayerProfile): Promis
   }
 
   const runSync = (async (): Promise<PlayerProfile> => {
-    const safeUsername = profile.username.trim().slice(0, 48) || 'Himalayan Explorer';
+    const rawUsername = profile.username.trim().slice(0, 48);
+    const safeUsername = rawUsername.length >= 2 ? rawUsername : 'Himalayan Explorer';
     const publicPath = `users/${uid}`;
     const publicRef = doc(db, 'users', uid);
-    let mergedProfile = { ...profile, username: safeUsername };
+    const isAdmin = await resolveAdminStatus(auth.currentUser!);
+    let mergedProfile: PlayerProfile = {
+      ...profile,
+      username: safeUsername,
+      emailVerified: Boolean(auth.currentUser?.emailVerified),
+      isAdmin,
+    };
 
     try {
       let existingUserSnap;
@@ -187,21 +284,46 @@ export async function syncUserProfileToFirestore(profile: PlayerProfile): Promis
         const persistedStreak =
           typeof data.streakDays === 'number' ? Math.max(profile.streakDays, Math.round(data.streakDays)) : Math.max(1, Math.round(profile.streakDays));
 
+        const normalizedMode: AdventureMode =
+          data.adventureMode === 'Solo Adventure' ||
+          data.adventureMode === 'Team Adventure' ||
+          data.adventureMode === 'Expedition Challenge'
+            ? data.adventureMode
+            : mergedProfile.adventureMode;
+        const normalizedDifficulty: DifficultyLevel =
+          data.difficulty === 'Beginner' ||
+          data.difficulty === 'Explorer' ||
+          data.difficulty === 'Legendary'
+            ? data.difficulty
+            : mergedProfile.difficulty;
+
+        const safePersistedName =
+          mergedProfile.username.trim().length >= 2
+            ? mergedProfile.username.trim().slice(0, 48)
+            : String(data.username || safeUsername).trim().slice(0, 48) || 'Himalayan Explorer';
+        const boundedXp = Math.min(1000000, Math.max(0, persistedXp));
+        const boundedLevel = Math.min(200, Math.max(1, persistedLevel));
+        const boundedStreak = Math.min(3650, Math.max(0, persistedStreak));
+
         mergedProfile = {
           ...mergedProfile,
+          username: safePersistedName.length >= 2 ? safePersistedName : 'Himalayan Explorer',
           passportId: persistedPassportId,
-          xp: persistedXp,
-          level: persistedLevel,
-          streakDays: persistedStreak,
+          xp: boundedXp,
+          level: boundedLevel,
+          streakDays: boundedStreak,
+          adventureMode: normalizedMode,
+          difficulty: normalizedDifficulty,
           avatarUrl: mergedProfile.avatarUrl || String(data.avatarUrl || ''),
+          teamId: mergedProfile.teamId || (typeof data.teamId === 'string' ? data.teamId : undefined),
         };
 
         await updateDoc(publicRef, {
           username: mergedProfile.username,
           avatarUrl: (mergedProfile.avatarUrl || '').slice(0, 512),
-          xp: persistedXp,
-          level: persistedLevel,
-          streakDays: persistedStreak,
+          xp: boundedXp,
+          level: boundedLevel,
+          streakDays: boundedStreak,
           adventureMode: mergedProfile.adventureMode,
           difficulty: mergedProfile.difficulty,
           ...(mergedProfile.teamId ? { teamId: mergedProfile.teamId.slice(0, 128) } : {}),
@@ -213,9 +335,9 @@ export async function syncUserProfileToFirestore(profile: PlayerProfile): Promis
           username: safeUsername,
           avatarUrl: (mergedProfile.avatarUrl || '').slice(0, 512),
           passportId: mergedProfile.passportId || generatePassportId(uid),
-          xp: Math.max(0, Math.round(mergedProfile.xp)),
-          level: Math.max(1, Math.round(mergedProfile.level)),
-          streakDays: Math.max(0, Math.round(mergedProfile.streakDays)),
+          xp: Math.min(1000000, Math.max(0, Math.round(mergedProfile.xp))),
+          level: Math.min(200, Math.max(1, Math.round(mergedProfile.level))),
+          streakDays: Math.min(3650, Math.max(0, Math.round(mergedProfile.streakDays))),
           adventureMode: mergedProfile.adventureMode,
           difficulty: mergedProfile.difficulty,
           ...(mergedProfile.teamId ? { teamId: mergedProfile.teamId.slice(0, 128) } : {}),
@@ -271,18 +393,21 @@ export async function syncStampAndLeaderboardToFirestore(
   stamp: PassportStamp | null,
   stampsCount: number
 ): Promise<void> {
-  if (!auth.currentUser || profile.isDemo) return;
+  if (!auth.currentUser) return;
   const uid = auth.currentUser.uid;
   if (stamp) {
-    const progressId = `${uid}_${stamp.locationId}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+    const safeLocId = stamp.locationId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'checkpoint';
+    const progressId = `${uid}_${safeLocId}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
     const progressPath = `progress/${progressId}`;
+    const rawStampCode = (stamp.stampCode || '').trim().slice(0, 64);
+    const safeStampCode = rawStampCode.length >= 2 ? rawStampCode : 'DQ-STAMP';
     try {
       await setDoc(doc(db, 'progress', progressId), {
         id: progressId,
         uid,
-        locationId: stamp.locationId,
-        xpAwarded: Math.max(0, Math.round(stamp.xpAwarded)),
-        stampCode: stamp.stampCode.slice(0, 64),
+        locationId: safeLocId,
+        xpAwarded: Math.min(5000, Math.max(0, Math.round(stamp.xpAwarded))),
+        stampCode: safeStampCode,
         unlockedAt: serverTimestamp(),
       });
     } catch (err) {
@@ -291,17 +416,47 @@ export async function syncStampAndLeaderboardToFirestore(
   }
 
   const leaderboardPath = `leaderboard/${uid}`;
+  const rawLeadName = profile.username.trim().slice(0, 48);
+  const safeLeadName = rawLeadName.length >= 2 ? rawLeadName : 'Explorer';
   try {
     await setDoc(doc(db, 'leaderboard', uid), {
       uid,
-      username: profile.username.trim().slice(0, 48) || 'Explorer',
-      xp: Math.max(0, Math.round(profile.xp)),
-      level: Math.max(1, Math.round(profile.level)),
-      stampsCount: Math.max(0, Math.round(stampsCount)),
+      username: safeLeadName,
+      xp: Math.min(1000000, Math.max(0, Math.round(profile.xp))),
+      level: Math.min(200, Math.max(1, Math.round(profile.level))),
+      stampsCount: Math.min(100, Math.max(0, Math.round(stampsCount))),
       updatedAt: serverTimestamp(),
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, leaderboardPath);
+  }
+}
+
+export async function logSubmissionToFirestore(params: {
+  locationId: string;
+  method: 'riddle' | 'gps' | 'scanner' | 'qr';
+  status: 'verified' | 'rejected' | 'flagged';
+  distanceMeters?: number | null;
+}): Promise<void> {
+  if (!auth.currentUser) return;
+  const uid = auth.currentUser.uid;
+  const cleanLoc = params.locationId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+  const subId = `${uid}_${cleanLoc}_${Date.now()}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const path = `submissions/${subId}`;
+  try {
+    await setDoc(doc(db, 'submissions', subId), {
+      id: subId,
+      uid,
+      locationId: cleanLoc,
+      method: params.method,
+      status: params.status,
+      ...(typeof params.distanceMeters === 'number' && Number.isFinite(params.distanceMeters)
+        ? { distanceMeters: Math.max(0, Math.min(25000000, params.distanceMeters)) }
+        : {}),
+      createdAt: serverTimestamp(),
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.CREATE, path);
   }
 }
 
@@ -324,7 +479,7 @@ export async function fetchUserProgressFromFirestore(
         stampCode: String(data.stampCode || ''),
         unlockedAt: ts,
         xpAwarded: Number(data.xpAwarded || 0),
-        method: 'riddle+gps',
+        method: 'scanner+gps',
         elevationMeters: loc?.elevationMeters ?? 2150,
       };
     });
@@ -355,9 +510,9 @@ export async function fetchLeaderboardFromFirestore(): Promise<LeaderboardEntry[
 }
 
 export async function syncLocationToFirestore(loc: DestinationLocation): Promise<void> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified || auth.currentUser.email !== BOOTSTRAP_ADMIN_EMAIL) {
-    return;
-  }
+  if (!auth.currentUser) return;
+  const canWrite = await resolveAdminStatus(auth.currentUser);
+  if (!canWrite) return;
   const safeId = loc.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
   const path = `locations/${safeId}`;
   try {
@@ -378,9 +533,9 @@ export async function syncLocationToFirestore(loc: DestinationLocation): Promise
 }
 
 export async function deleteLocationFromFirestore(locId: string): Promise<void> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified || auth.currentUser.email !== BOOTSTRAP_ADMIN_EMAIL) {
-    return;
-  }
+  if (!auth.currentUser) return;
+  const canWrite = await resolveAdminStatus(auth.currentUser);
+  if (!canWrite) return;
   const safeId = locId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
   const path = `locations/${safeId}`;
   try {
@@ -391,9 +546,9 @@ export async function deleteLocationFromFirestore(locId: string): Promise<void> 
 }
 
 export async function syncEventToFirestore(evt: FestivalEvent): Promise<void> {
-  if (!auth.currentUser || !auth.currentUser.emailVerified || auth.currentUser.email !== BOOTSTRAP_ADMIN_EMAIL) {
-    return;
-  }
+  if (!auth.currentUser) return;
+  const canWrite = await resolveAdminStatus(auth.currentUser);
+  if (!canWrite) return;
   const safeId = evt.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
   const path = `events/${safeId}`;
   try {
@@ -408,16 +563,31 @@ export async function syncEventToFirestore(evt: FestivalEvent): Promise<void> {
   }
 }
 
+export async function deleteEventFromFirestore(eventId: string): Promise<void> {
+  if (!auth.currentUser) return;
+  const canWrite = await resolveAdminStatus(auth.currentUser);
+  if (!canWrite) return;
+  const safeId = eventId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const path = `events/${safeId}`;
+  try {
+    await deleteDoc(doc(db, 'events', safeId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
 export async function syncTeamToFirestore(team: TeamInfo): Promise<void> {
   if (!auth.currentUser) return;
   const safeId = team.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
   const path = `teams/${safeId}`;
+  const rawTeamName = team.name.trim().slice(0, 64);
+  const safeTeamName = rawTeamName.length >= 2 ? rawTeamName : 'Trail Team';
   try {
     await setDoc(doc(db, 'teams', safeId), {
       id: safeId,
-      name: team.name.slice(0, 64),
+      name: safeTeamName,
       leaderUid: auth.currentUser.uid,
-      totalXp: Math.max(0, Math.round(team.totalXp)),
+      totalXp: Math.min(10000000, Math.max(0, Math.round(team.totalXp))),
       createdAt: serverTimestamp(),
     });
   } catch (err) {
@@ -442,7 +612,7 @@ export function buildProfileFromFirebaseUser(
     adventureMode: mode,
     difficulty,
     language: 'en',
-    isDemo: false,
-    isAdmin: Boolean(user.emailVerified && user.email === BOOTSTRAP_ADMIN_EMAIL),
+    emailVerified: Boolean(user.emailVerified),
+    isAdmin: isBootstrapAdminEmail(user.email, user.emailVerified),
   };
 }

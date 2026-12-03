@@ -24,9 +24,9 @@ export const HomePage: React.FC = () => {
     player,
     liveConditions,
     setActiveView,
+    setPostAuthView,
     setAuthModalOpen,
     selectLocation,
-    startDemoExplorer,
   } = useQuestStore();
 
   const unlockedIds = new Set(stamps.map((s) => s.locationId));
@@ -42,16 +42,28 @@ export const HomePage: React.FC = () => {
     if (player) {
       setActiveView('dashboard');
     } else {
+      setPostAuthView('dashboard');
+      setAuthModalOpen(true);
+    }
+  };
+
+  const handleExploreMap = () => {
+    if (player) {
+      setActiveView('quest');
+    } else {
+      setPostAuthView('quest');
       setAuthModalOpen(true);
     }
   };
 
   const handleExploreLocation = (locationId: string) => {
-    if (!player) {
-      startDemoExplorer('Expedition Challenge', 'Explorer', false);
-    }
     selectLocation(locationId);
-    setActiveView('quest');
+    if (player) {
+      setActiveView('quest');
+    } else {
+      setPostAuthView('quest');
+      setAuthModalOpen(true);
+    }
   };
 
   return (
@@ -105,10 +117,7 @@ export const HomePage: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => {
-                  if (!player) startDemoExplorer('Expedition Challenge', 'Explorer', false);
-                  setActiveView('quest');
-                }}
+                onClick={handleExploreMap}
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl border border-[#F5F1E8]/35 bg-[#102E2A]/70 text-[#F5F1E8] font-semibold text-sm sm:text-base hover:bg-[#102E2A] transition-colors"
               >
                 <MapPin className="w-4 h-4 text-[#10B981]" />
@@ -174,10 +183,7 @@ export const HomePage: React.FC = () => {
           </div>
           <button
             type="button"
-            onClick={() => {
-              if (!player) startDemoExplorer('Expedition Challenge', 'Explorer', false);
-              setActiveView('quest');
-            }}
+            onClick={handleExploreMap}
             className="text-sm font-semibold text-[#102E2A] dark:text-[#FFB800] hover:underline inline-flex items-center gap-1"
           >
             Open Live GPS Map <ArrowRight className="w-4 h-4" />

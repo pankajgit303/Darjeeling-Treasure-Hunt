@@ -15,7 +15,12 @@ import {
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { ACHIEVEMENT_BADGES } from '../data/darjeelingLocations';
-import { uploadPlayerAvatar } from '../lib/firebase';
+import {
+  refreshFirebaseUser,
+  resendVerificationEmail,
+  resolveAdminStatus,
+  uploadPlayerAvatar,
+} from '../lib/firebase';
 import { useQuestStore } from '../store/questStore';
 import { computeCompletionPercent, xpThresholdForLevel } from '../utils/questLogic';
 
@@ -29,15 +34,16 @@ export const PlayerDashboard: React.FC = () => {
     team,
     events,
     setActiveView,
+    setPostAuthView,
     setAuthModalOpen,
+    setAuthenticatedPlayer,
     selectLocation,
     updateUsernameAndAvatar,
     createTeam,
     joinTeam,
-    startDemoExplorer,
   } = useQuestStore();
 
-  const [editingName, setEditingName] = useState(player?.username || 'Guest_Explorer');
+  const [editingName, setEditingName] = useState(player?.username || '');
   const [nameSavedNotice, setNameSavedNotice] = useState(false);
   const [teamTab, setTeamTab] = useState<'create' | 'join'>('create');
   const [teamInput, setTeamInput] = useState('');
@@ -45,6 +51,8 @@ export const PlayerDashboard: React.FC = () => {
   const [teamError, setTeamError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [verificationNotice, setVerificationNotice] = useState<string | null>(null);
+  const [checkingVerification, setCheckingVerification] = useState(false);
   const avatarInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -61,23 +69,19 @@ export const PlayerDashboard: React.FC = () => {
         </div>
         <h1 className="font-display text-3xl font-bold">Explorer Dashboard</h1>
         <p className="text-sm text-[#030712]/75 dark:text-[#F5F1E8]/75 max-w-md mx-auto">
-          Sign in with Google/Email or continue as a Guest Explorer to track XP, daily challenges,
+          Sign in with Google or Email & Password to track real-world XP, daily challenges,
           squad progress, and your Himalayan Explorer Passport.
         </p>
         <div className="flex flex-wrap justify-center gap-3">
           <button
             type="button"
-            onClick={() => startDemoExplorer('Expedition Challenge', 'Explorer', false)}
-            className="px-5 py-2.5 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-sm hover:bg-[#e5a600]"
+            onClick={() => {
+              setPostAuthView('dashboard');
+              setAuthModalOpen(true);
+            }}
+            className="px-6 py-2.5 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-sm hover:bg-[#e5a600] transition-colors"
           >
-            Continue as Guest Explorer
-          </button>
-          <button
-            type="button"
-            onClick={() => setAuthModalOpen(true)}
-            className="px-5 py-2.5 rounded-xl border border-[#102E2A]/25 dark:border-white/20 text-sm font-semibold"
-          >
-            Sign In Options
+            Sign In with Email or Google
           </button>
         </div>
       </section>
@@ -100,20 +104,45 @@ export const PlayerDashboard: React.FC = () => {
     if (!file) return;
     setUploading(true);
     try {
-      if (!player.isDemo) {
-        const url = await uploadPlayerAvatar(player.uid, file);
-        updateUsernameAndAvatar(player.username, url);
-      } else {
-        const reader = new FileReader();
-        reader.onload = () => {
-          if (typeof reader.result === 'string') {
-            updateUsernameAndAvatar(player.username, reader.result);
-          }
-        };
-        reader.readAsDataURL(file);
-      }
+      const url = await uploadPlayerAvatar(player.uid, file);
+      updateUsernameAndAvatar(player.username, url);
+    } catch {
+      // Ignore failed storage upload
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    setVerificationNotice(null);
+    try {
+      await resendVerificationEmail();
+      setVerificationNotice(`Verification email sent to ${player.email}.`);
+    } catch (err) {
+      setVerificationNotice(err instanceof Error ? err.message : 'Unable to send verification email.');
+    }
+  };
+
+  const handleRefreshVerification = async () => {
+    setCheckingVerification(true);
+    setVerificationNotice(null);
+    try {
+      const refreshed = await refreshFirebaseUser();
+      if (refreshed) {
+        const isAdmin = await resolveAdminStatus(refreshed);
+        setAuthenticatedPlayer({
+          ...player,
+          emailVerified: refreshed.emailVerified,
+          isAdmin,
+        });
+        setVerificationNotice(
+          refreshed.emailVerified
+            ? 'Email verified! Your explorer profile is fully verified.'
+            : 'Email is not verified yet. Open the link in your inbox, then click Refresh.'
+        );
+      }
+    } finally {
+      setCheckingVerification(false);
     }
   };
 
@@ -133,6 +162,36 @@ export const PlayerDashboard: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+      {player.emailVerified === false && (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="space-y-0.5">
+            <p className="font-semibold text-amber-700 dark:text-[#FFB800]">
+              Verify your email address ({player.email})
+            </p>
+            <p className="text-[#030712]/75 dark:text-[#F5F1E8]/75">
+              {verificationNotice || 'Confirm the verification link sent to your inbox to secure your explorer passport.'}
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleResendVerification()}
+              className="px-3 py-1.5 rounded-lg border border-amber-500/40 font-semibold hover:bg-amber-500/15"
+            >
+              Resend Email
+            </button>
+            <button
+              type="button"
+              disabled={checkingVerification}
+              onClick={() => void handleRefreshVerification()}
+              className="px-3 py-1.5 rounded-lg bg-[#FFB800] text-[#030712] font-bold hover:bg-[#e5a600] disabled:opacity-60"
+            >
+              {checkingVerification ? 'Checking...' : "I've Verified"}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Top Bento Row: Profile + Level Progress + Rank */}
       <div className="grid lg:grid-cols-12 gap-5">
         {/* Player Identity Card */}

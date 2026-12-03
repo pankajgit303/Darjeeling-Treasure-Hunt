@@ -52,7 +52,7 @@ export const Navbar: React.FC = () => {
     try {
       await signOutFirebase();
     } catch {
-      // Ignore if running demo mode
+      // Clear local session even if network sign-out fails
     }
     logoutPlayer();
   };
@@ -95,18 +95,20 @@ export const Navbar: React.FC = () => {
               </button>
             );
           })}
-          <button
-            type="button"
-            onClick={() => handleNav('admin')}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
-              activeView === 'admin'
-                ? 'bg-[#8B5CF6] text-white'
-                : 'text-[#8B5CF6] hover:bg-[#8B5CF6]/10'
-            }`}
-          >
-            <Shield className="w-4 h-4" />
-            <span>Admin</span>
-          </button>
+          {(!player || player.isAdmin) && (
+            <button
+              type="button"
+              onClick={() => handleNav('admin')}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors whitespace-nowrap shrink-0 ${
+                activeView === 'admin'
+                  ? 'bg-[#8B5CF6] text-white'
+                  : 'text-[#8B5CF6] hover:bg-[#8B5CF6]/10'
+              }`}
+            >
+              <Shield className="w-4 h-4" />
+              <span>Admin</span>
+            </button>
+          )}
         </nav>
 
         {/* Right: Utility Controls + Single Primary Action */}
@@ -138,9 +140,21 @@ export const Navbar: React.FC = () => {
                 onClick={() => handleNav('dashboard')}
                 className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-[#102E2A] text-[#F5F1E8] dark:bg-[#10B981] dark:text-[#030712] text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
               >
-                <UserCheck className="w-3.5 h-3.5" />
-                <span className="max-w-[110px] truncate">{player.username}</span>
-                <span className="font-mono-tabular opacity-85">Lv.{player.level}</span>
+                {player.isAdmin && activeView === 'admin' ? (
+                  <>
+                    <Shield className="w-3.5 h-3.5" />
+                    <span className="font-bold uppercase tracking-wider text-[10px] opacity-90">
+                      Admin
+                    </span>
+                    <span className="max-w-[120px] truncate">{player.username}</span>
+                  </>
+                ) : (
+                  <>
+                    <UserCheck className="w-3.5 h-3.5" />
+                    <span className="max-w-[110px] truncate">{player.username}</span>
+                    <span className="font-mono-tabular opacity-85">Lv.{player.level}</span>
+                  </>
+                )}
               </button>
               <button
                 type="button"
@@ -196,18 +210,20 @@ export const Navbar: React.FC = () => {
                 </button>
               );
             })}
-            <button
-              type="button"
-              onClick={() => handleNav('admin')}
-              className={`flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm font-medium ${
-                activeView === 'admin'
-                  ? 'bg-[#8B5CF6] text-white'
-                  : 'bg-[#8B5CF6]/15 text-[#8B5CF6]'
-              }`}
-            >
-              <Shield className="w-4 h-4" />
-              <span>Admin</span>
-            </button>
+            {(!player || player.isAdmin) && (
+              <button
+                type="button"
+                onClick={() => handleNav('admin')}
+                className={`flex items-center gap-2 px-3 py-2.5 rounded-lg text-sm font-medium ${
+                  activeView === 'admin'
+                    ? 'bg-[#8B5CF6] text-white'
+                    : 'bg-[#8B5CF6]/15 text-[#8B5CF6]'
+                }`}
+              >
+                <Shield className="w-4 h-4" />
+                <span>Admin</span>
+              </button>
+            )}
           </div>
           {player && (
             <div className="pt-2 flex items-center justify-between border-t border-[#102E2A]/10 dark:border-white/10 text-xs">

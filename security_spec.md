@@ -3,7 +3,7 @@
 ## 1. Data Invariants
 1. **Default-Deny Safety Net**: Every path not explicitly matched is denied.
 2. **PII Isolation**: User email addresses live strictly under `/users/{userId}/private/{docId}` readable/writable only by `isOwner(userId)` or `isAdmin()`. Public profiles under `/users/{userId}` contain zero email, phone, or address fields.
-3. **Bootstrap Admin Integrity**: Only verified `pankajsingha480@gmail.com` (`request.auth.token.email_verified == true`) or entries in `/admins/{uid}` possess admin rights. Users cannot self-assign `role` or `isAdmin`.
+3. **Bootstrap Admin Integrity**: Only verified `pankajsingha303@gmail.com` (`request.auth.token.email_verified == true`) or entries in `/admins/{uid}` possess admin rights. Users cannot self-assign `role` or `isAdmin`.
 4. **Canonical Answers Server-Only**: Riddle answers and verification secrets remain exclusively on the Express backend; `/riddles/{riddleId}` never stores plaintext answers.
 5. **Ownership & Immutability**: `progress`, `submissions`, and `leaderboard` entries require `uid == request.auth.uid`, enforce `isValidId()`, enforce string length bounds, and enforce server timestamps (`request.time`) on creation/update.
 6. **Admin-Only Catalog Writes**: `locations`, `quests`, `riddles`, `achievements`, `rewards`, `events`, and `/admins` can only be mutated by `isAdmin()`.
@@ -18,6 +18,6 @@
 7. Client-forged `createdAt` timestamp on `/submissions/s1` -> `PERMISSION_DENIED`
 8. Non-admin mutation on `/locations/batasia_loop` -> `PERMISSION_DENIED`
 9. Non-admin delete on `/leaderboard/u2` -> `PERMISSION_DENIED`
-10. Unverified email admin spoof (`email: "pankajsingha480@gmail.com", email_verified: false`) -> `PERMISSION_DENIED`
+10. Unverified email admin spoof (`email: "pankajsingha303@gmail.com", email_verified: false`) -> `PERMISSION_DENIED`
 11. Status transition tampering on `/submissions/s1` after `status: "verified"` -> `PERMISSION_DENIED`
 12. Unbounded list query on `/submissions` by non-admin without `uid` filter -> `PERMISSION_DENIED`

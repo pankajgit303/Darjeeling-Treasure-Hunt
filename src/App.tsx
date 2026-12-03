@@ -121,12 +121,24 @@ export default function App() {
   // Subscribe once to persistent Firebase Auth sessions and restore Firestore progress
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (fbUser) => {
-      if (!fbUser) return;
-      const currentPlayer = useQuestStore.getState().player;
-      const baseProfile = buildProfileFromFirebaseUser(fbUser);
-      if (!currentPlayer || currentPlayer.isDemo || currentPlayer.uid !== fbUser.uid) {
+      const store = useQuestStore.getState();
+      if (!fbUser) {
+        store.logoutPlayer();
+        store.setAuthReady(true);
+        return;
+      }
+
+      const currentPlayer = store.player;
+      const baseProfile = buildProfileFromFirebaseUser(
+        fbUser,
+        currentPlayer?.adventureMode || 'Expedition Challenge',
+        currentPlayer?.difficulty || store.preferredDifficulty || 'Explorer'
+      );
+      if (!currentPlayer || currentPlayer.uid !== fbUser.uid || currentPlayer.emailVerified !== fbUser.emailVerified) {
         setAuthenticatedPlayer(baseProfile);
       }
+      store.setAuthReady(true);
+
       void syncUserProfileToFirestore(baseProfile)
         .then(async (hydrated) => {
           setAuthenticatedPlayer(hydrated);

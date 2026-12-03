@@ -1038,11 +1038,9 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
     stamps,
     solvedRiddleIds,
     playerCoords,
-    demoGpsOverride,
     gpsError,
     liveConditions,
     setPlayerCoords,
-    setDemoGpsOverride,
   } = useQuestStore();
 
   const [mapType, setMapType] = useState<MapLayerOption>('terrain');
@@ -1071,7 +1069,6 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
   const [mapRetryNonce, setMapRetryNonce] = useState(0);
   const mapViewportRef = useRef<HTMLDivElement | null>(null);
   const [locationConsentGiven, setLocationConsentGiven] = useState(false);
-  const [remoteToolsOpen, setRemoteToolsOpen] = useState(false);
   const [explorePanelOpen, setExplorePanelOpen] = useState(false);
   const [nearbyCategory, setNearbyCategory] = useState<NearbyCategory>(null);
   const [nearbyPins, setNearbyPins] = useState<NearbyPlacePin[]>([]);
@@ -1099,8 +1096,8 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
     : `Mystery Checkpoint #${selectedLocation.order}`;
 
   const effectiveCoords = useMemo<LatLngPoint>(
-    () => toLatLng(demoGpsOverride || playerCoords || DARJEELING_CENTER),
-    [demoGpsOverride, playerCoords]
+    () => toLatLng(playerCoords || DARJEELING_CENTER),
+    [playerCoords]
   );
   const directDistance = calculateDistanceMeters(effectiveCoords, selectedLocation.coords);
   const selectedPlaceInfo = isSelectedUnlocked ? placeDetailsById[selectedLocation.id] || null : null;
@@ -1177,8 +1174,8 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
         setPlayerCoords(
           null,
           err.code === err.PERMISSION_DENIED
-            ? 'Location permission declined. Enable GPS in browser settings or use Remote Explorer Tools.'
-            : 'GPS signal unavailable indoors. You can still preview checkpoints with Remote Explorer Tools.'
+            ? 'Location permission declined. Allow GPS access in your browser site settings to verify checkpoints on-site.'
+            : 'GPS signal weak or unavailable indoors. Move near an open sky view and retry Enable Live GPS.'
         );
       },
       { enableHighAccuracy: true, maximumAge: 10_000, timeout: 10_000 }
@@ -1197,13 +1194,6 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
       return;
     }
     setLocationConsentGiven(true);
-  };
-
-  const handleRemoteArrival = () => {
-    setDemoGpsOverride({
-      lat: selectedLocation.coords.lat + 0.00015,
-      lng: selectedLocation.coords.lng - 0.00012,
-    });
   };
 
   const handlePlaceLoaded = useCallback((locId: string, info: PlaceEnrichment | null) => {
@@ -1629,15 +1619,6 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
               </button>
             </>
           )}
-
-          <button
-            type="button"
-            onClick={() => setRemoteToolsOpen((prev) => !prev)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10 transition-colors whitespace-nowrap shrink-0"
-          >
-            <MapPin className="w-3.5 h-3.5 text-[#8B5CF6]" />
-            Remote Preview
-          </button>
         </div>
       </div>
 
@@ -1728,50 +1709,16 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
         </div>
       )}
 
-      {/* Collapsible Remote Explorer GPS Preview Drawer */}
-      {remoteToolsOpen && (
-        <div className="px-4 py-2.5 text-xs bg-[#8B5CF6]/10 border-b border-[#8B5CF6]/25 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-[#030712]/80 dark:text-[#F5F1E8]/85">
-            Exploring away from Darjeeling? Simulate standing at <strong>{displaySelectedName}</strong> to preview geofenced check-ins.
-          </span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleRemoteArrival}
-              className="px-3 py-1 rounded-md bg-[#8B5CF6] text-white font-semibold hover:opacity-90"
-            >
-              Check In Remotely Here
-            </button>
-            {demoGpsOverride && (
-              <button
-                type="button"
-                onClick={() => setDemoGpsOverride(null)}
-                className="underline text-[#FFB800] font-medium"
-              >
-                Clear Preview
-              </button>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Active GPS / Remote Status Notice */}
-      {(gpsError || demoGpsOverride) && (
+      {/* Active GPS / Geofence Status Notice */}
+      {(gpsError || playerCoords) && (
         <div className="px-4 py-2 text-xs bg-[#102E2A]/10 dark:bg-[#102E2A]/60 text-[#030712] dark:text-[#F5F1E8]/85 flex items-center justify-between gap-3 border-b border-white/10">
           <span>
-            {demoGpsOverride
-              ? `Remote preview active · Positioned ${directDistance}m from ${displaySelectedName}.`
-              : gpsError}
+            {gpsError
+              ? gpsError
+              : directDistance <= selectedLocation.checkpointRadiusMeters
+                ? `Live GPS inside geofence (${directDistance}m from ${displaySelectedName}). Ready for on-site verification.`
+                : `Live GPS locked · ${formatDistance(directDistance)} from ${displaySelectedName} (requires ≤${selectedLocation.checkpointRadiusMeters}m to unlock).`}
           </span>
-          {demoGpsOverride && (
-            <button
-              type="button"
-              onClick={() => setDemoGpsOverride(null)}
-              className="underline text-[#FFB800] whitespace-nowrap shrink-0"
-            >
-              Return to Real GPS
-            </button>
-          )}
         </div>
       )}
 

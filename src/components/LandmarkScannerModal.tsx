@@ -3,6 +3,7 @@ import jsQR from 'jsqr';
 import {
   Camera,
   CheckCircle2,
+  LocateFixed,
   QrCode,
   ShieldCheck,
   StopCircle,
@@ -10,7 +11,9 @@ import {
   Video,
   X,
 } from 'lucide-react';
+import { logSubmissionToFirestore } from '../lib/firebase';
 import { useQuestStore } from '../store/questStore';
+import { calculateDistanceMeters } from '../utils/questLogic';
 import { playTreasureFanfare } from '../utils/soundEffects';
 
 interface LandmarkScannerModalProps {
@@ -31,8 +34,8 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
     activeRiddle,
     stamps,
     playerCoords,
-    demoGpsOverride,
     soundMuted,
+    setPlayerCoords,
     markRiddleSolved,
     unlockCheckpoint,
     completeDailyChallenge,
@@ -66,12 +69,18 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
     checkpointUnlocked: boolean;
   } | null>(null);
 
+  const [lockingGps, setLockingGps] = useState(false);
+
   const targetLocation = locations.find((l) => l.id === selectedLocationId) || locations[0];
   const isTargetUnlocked = stamps.some((s) => s.locationId === targetLocation.id);
   const displayTargetName = isTargetUnlocked
     ? targetLocation.name
     : `Mystery Checkpoint #${targetLocation.order}`;
-  const effectiveCoords = demoGpsOverride || playerCoords;
+  const liveDistanceMeters = playerCoords
+    ? calculateDistanceMeters(playerCoords, targetLocation.coords)
+    : null;
+  const insideGeofence =
+    liveDistanceMeters !== null && liveDistanceMeters <= targetLocation.checkpointRadiusMeters;
 
   const stopCamera = useCallback(() => {
     if (rafRef.current !== null) {
@@ -106,8 +115,44 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
     };
   }, [stopCamera]);
 
+  const requestLiveGps = useCallback(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setError('Geolocation is unsupported in this browser.');
+      return;
+    }
+    setLockingGps(true);
+    setError(null);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setLockingGps(false);
+        setPlayerCoords(
+          {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracyMeters: Math.round(pos.coords.accuracy),
+          },
+          null
+        );
+      },
+      (err) => {
+        setLockingGps(false);
+        const msg =
+          err.code === err.PERMISSION_DENIED
+            ? 'Location permission declined. Allow GPS in browser settings to verify on-site.'
+            : 'Unable to lock GPS right now. Step outdoors and try again.';
+        setPlayerCoords(null, msg);
+        setError(msg);
+      },
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 5_000 }
+    );
+  }, [setPlayerCoords]);
+
   const verifyQrToken = useCallback(
     async (token: string) => {
+      if (!playerCoords) {
+        setError('Enable Live GPS before scanning the checkpoint QR code.');
+        return;
+      }
       setScanning(true);
       setError(null);
       setQrMessage(null);
@@ -118,19 +163,31 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
           body: JSON.stringify({
             locationId: targetLocation.id,
             qrToken: token.trim(),
-            playerCoords: effectiveCoords,
-            remotePreview: Boolean(demoGpsOverride),
+            playerCoords,
+            username: player?.username || 'Explorer',
           }),
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok && data.verified) {
+          void logSubmissionToFirestore({
+            locationId: targetLocation.id,
+            method: 'qr',
+            status: 'verified',
+            distanceMeters: data.distanceMeters,
+          }).catch(() => {});
           markRiddleSolved(targetLocation.id);
           stopCamera();
           setQrMessage(
-            `Plaque QR verified for ${displayTargetName}! Now capture or upload a photo of the location to earn your XP credit.`
+            `Plaque QR & GPS verified for ${displayTargetName}! Now capture or upload a photo of the location to earn your XP credit.`
           );
           setMode('photo');
         } else {
+          void logSubmissionToFirestore({
+            locationId: targetLocation.id,
+            method: 'qr',
+            status: 'rejected',
+            distanceMeters: data.distanceMeters,
+          }).catch(() => {});
           setError(data.error || `Scanned "${token}" — not a valid code for ${displayTargetName}.`);
         }
       } catch {
@@ -139,7 +196,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
         setScanning(false);
       }
     },
-    [demoGpsOverride, displayTargetName, effectiveCoords, markRiddleSolved, stopCamera, targetLocation.id]
+    [displayTargetName, markRiddleSolved, player?.username, playerCoords, stopCamera, targetLocation.id]
   );
 
   // Live QR decoding loop when cameraActive && mode === 'qr'
@@ -267,6 +324,10 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
   };
 
   const handleAnalyzePhoto = async () => {
+    if (!playerCoords) {
+      setError('Live GPS must be locked at the checkpoint before submitting a photo.');
+      return;
+    }
     if (!previewDataUrl) {
       setError('Please capture or upload a photograph of the landmark first.');
       return;
@@ -286,16 +347,29 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
           difficulty: player?.difficulty || 'Explorer',
           hintsUsed,
           streakDays: player?.streakDays || 1,
-          playerCoords: effectiveCoords,
-          remotePreview: Boolean(demoGpsOverride),
+          playerCoords,
+          username: player?.username || 'Explorer',
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        void logSubmissionToFirestore({
+          locationId: targetLocation.id,
+          method: 'scanner',
+          status: 'rejected',
+          distanceMeters: data.distanceMeters,
+        }).catch(() => {});
         setError(data.error || 'Gemini Landmark Scanner failed.');
         return;
       }
       setScanResult(data);
+
+      void logSubmissionToFirestore({
+        locationId: targetLocation.id,
+        method: 'scanner',
+        status: data.checkpointUnlocked ? 'verified' : 'rejected',
+        distanceMeters: data.distanceMeters,
+      }).catch(() => {});
 
       if (data.checkpointUnlocked) {
         completeDailyChallenge('scanner');
@@ -345,6 +419,34 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
             className="p-1.5 rounded-lg hover:bg-black/10 dark:hover:bg-white/10"
           >
             <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Real-World GPS Proximity Strip */}
+        <div
+          className={`mt-4 p-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
+            insideGeofence
+              ? 'bg-[#10B981]/12 border-[#10B981]/35 text-[#10B981]'
+              : 'bg-amber-500/10 border-amber-500/35 text-amber-700 dark:text-amber-300'
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0">
+            <LocateFixed className="w-4 h-4 shrink-0" />
+            <span>
+              {!playerCoords
+                ? 'Live GPS not locked yet. Lock your device coordinates to verify real-world arrival.'
+                : insideGeofence
+                  ? `GPS verified inside geofence (${liveDistanceMeters}m from checkpoint).`
+                  : `GPS locked ${liveDistanceMeters}m away — must be within ${targetLocation.checkpointRadiusMeters}m to unlock.`}
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={lockingGps}
+            onClick={requestLiveGps}
+            className="px-3 py-1.5 rounded-lg bg-[#FFB800] text-[#030712] font-bold text-[11px] hover:bg-[#e5a600] disabled:opacity-60 whitespace-nowrap shrink-0"
+          >
+            {lockingGps ? 'Locating...' : playerCoords ? 'Refresh GPS' : 'Enable Live GPS'}
           </button>
         </div>
 
@@ -497,7 +599,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
 
             <button
               type="button"
-              disabled={!consentAccepted || !previewDataUrl || scanning}
+              disabled={!consentAccepted || !previewDataUrl || !playerCoords || scanning}
               onClick={handleAnalyzePhoto}
               className="w-full py-2.5 rounded-lg bg-[#10B981] text-[#030712] font-semibold text-sm hover:bg-[#0ea572] disabled:opacity-50 transition-colors"
             >

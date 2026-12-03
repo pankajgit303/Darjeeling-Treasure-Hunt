@@ -15,13 +15,46 @@ export const QuestWorkspace: React.FC<QuestWorkspaceProps> = ({
   quotaExceeded,
   onOpenScanner,
 }) => {
-  const { locations, selectedLocationId, selectLocation, stamps, solvedRiddleIds } = useQuestStore();
+  const {
+    player,
+    locations,
+    selectedLocationId,
+    selectLocation,
+    stamps,
+    solvedRiddleIds,
+    setPostAuthView,
+    setAuthModalOpen,
+  } = useQuestStore();
   const safeLocations = locations.length > 0 ? locations : DARJEELING_LOCATIONS;
   const unlockedIds = new Set(stamps.map((s) => s.locationId));
   const selectedLocation =
     safeLocations.find((l) => l.id === selectedLocationId) || safeLocations[0];
   const isSelectedUnlocked = unlockedIds.has(selectedLocation.id);
   const isRiddleSolved = solvedRiddleIds.includes(selectedLocation.id);
+
+  if (!player) {
+    return (
+      <section className="max-w-3xl mx-auto px-4 sm:px-6 py-16 text-center space-y-5">
+        <div className="w-14 h-14 mx-auto rounded-2xl bg-[#102E2A] text-[#FFB800] flex items-center justify-center">
+          <Lock className="w-7 h-7" />
+        </div>
+        <h1 className="font-display text-3xl font-bold">Sign In to Start Real-World Hunt</h1>
+        <p className="text-sm text-[#030712]/75 dark:text-[#F5F1E8]/75 max-w-md mx-auto">
+          Darjeeling Quest AI uses real GPS coordinates, live landmark photo verification, and verified explorer accounts. Sign in with Google or Email & Password to unlock the expedition map.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setPostAuthView('quest');
+            setAuthModalOpen(true);
+          }}
+          className="px-6 py-2.5 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-sm hover:bg-[#e5a600] transition-colors"
+        >
+          Sign In with Email or Google
+        </button>
+      </section>
+    );
+  }
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 pb-24 space-y-6">

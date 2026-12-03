@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Camera, CheckCircle2, Download, HelpCircle, KeyRound, Languages, QrCode, Send, Sparkles, Wand2 } from 'lucide-react';
 import { DARJEELING_LOCATIONS } from '../data/darjeelingLocations';
+import { logSubmissionToFirestore } from '../lib/firebase';
 import { useQuestStore } from '../store/questStore';
 import { DifficultyLevel, LanguageCode } from '../types/quest';
 import { playClickChime, playTreasureFanfare } from '../utils/soundEffects';
@@ -22,7 +23,6 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
     solvedRiddleIds,
     stamps,
     playerCoords,
-    demoGpsOverride,
     soundMuted,
     offlineCluesSaved,
     setActiveRiddle,
@@ -57,7 +57,6 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
   const isRiddleSolved = solvedRiddleIds.includes(selectedLocation.id);
   const currentDifficulty: DifficultyLevel = player?.difficulty || 'Explorer';
   const currentLanguage: LanguageCode = player?.language || 'en';
-  const effectiveCoords = demoGpsOverride || playerCoords;
   const hintsUsed = activeRiddle?.hintsRevealed.length || 0;
 
   const handleGenerateAiRiddle = async () => {
@@ -163,9 +162,8 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
           difficulty: currentDifficulty,
           hintsUsed,
           streakDays: player?.streakDays || 1,
-          playerCoords: effectiveCoords,
-          remotePreview: Boolean(demoGpsOverride),
-          username: player?.username || 'Guest_Explorer',
+          playerCoords,
+          username: player?.username || 'Explorer',
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -175,11 +173,23 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
       }
 
       if (!data.correct) {
+        void logSubmissionToFirestore({
+          locationId: selectedLocation.id,
+          method: 'riddle',
+          status: data.suspicious ? 'flagged' : 'rejected',
+          distanceMeters: data.distanceMeters,
+        }).catch(() => {});
         setStatusFeedback({ type: 'error', message: data.feedback });
         void refreshSuspiciousLogs();
         return;
       }
 
+      void logSubmissionToFirestore({
+        locationId: selectedLocation.id,
+        method: 'riddle',
+        status: data.suspicious ? 'flagged' : 'verified',
+        distanceMeters: data.distanceMeters,
+      }).catch(() => {});
       markRiddleSolved(selectedLocation.id);
       completeDailyChallenge('riddle');
       playTreasureFanfare(soundMuted);
@@ -211,24 +221,36 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
         body: JSON.stringify({
           locationId: selectedLocation.id,
           qrToken: qrInput.trim(),
-          playerCoords: effectiveCoords,
-          remotePreview: Boolean(demoGpsOverride),
+          playerCoords,
+          username: player?.username || 'Explorer',
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.verified) {
+        void logSubmissionToFirestore({
+          locationId: selectedLocation.id,
+          method: 'qr',
+          status: 'verified',
+          distanceMeters: data.distanceMeters,
+        }).catch(() => {});
         markRiddleSolved(selectedLocation.id);
         playClickChime(soundMuted);
         setQrInput('');
         setStatusFeedback({
           type: 'info',
           message:
-            'Checkpoint QR confirmed! Now submit a photo of the location via Verify Location to claim your XP credit.',
+            'Checkpoint QR & GPS confirmed! Now submit a photo of the location via Verify Location to claim your XP credit.',
         });
       } else {
+        void logSubmissionToFirestore({
+          locationId: selectedLocation.id,
+          method: 'qr',
+          status: 'rejected',
+          distanceMeters: data.distanceMeters,
+        }).catch(() => {});
         setStatusFeedback({
           type: 'error',
-          message: data.error || 'QR token did not match this checkpoint.',
+          message: data.error || 'QR token or GPS location did not match this checkpoint.',
         });
       }
     } catch {

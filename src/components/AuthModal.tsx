@@ -1,9 +1,19 @@
 import React, { useState } from 'react';
-import { Compass, Mail, Shield, Sparkles, Upload, Users, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  Compass,
+  KeyRound,
+  Mail,
+  Upload,
+  X,
+} from 'lucide-react';
 import {
   buildProfileFromFirebaseUser,
   fetchUserProgressFromFirestore,
+  formatFirebaseAuthError,
   registerWithEmailCredentials,
+  resolveAdminStatus,
+  sendPasswordReset,
   signInWithEmailCredentials,
   signInWithGooglePopup,
   syncUserProfileToFirestore,
@@ -16,49 +26,60 @@ export const AuthModal: React.FC = () => {
   const {
     authModalOpen,
     setAuthModalOpen,
-    startDemoExplorer,
     setAuthenticatedPlayer,
     setStamps,
     locations,
     setActiveView,
+    postAuthView,
+    setPostAuthView,
   } = useQuestStore();
 
   const [mode, setMode] = useState<AdventureMode>('Expedition Challenge');
   const [difficulty, setDifficulty] = useState<DifficultyLevel>('Explorer');
-  const [authTab, setAuthTab] = useState<'signin' | 'register'>('signin');
+  const [authTab, setAuthTab] = useState<'signin' | 'register' | 'reset'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [username, setUsername] = useState('');
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
-  const [demoAdmin, setDemoAdmin] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   if (!authModalOpen) return null;
 
-  const handleDemoStart = () => {
-    startDemoExplorer(mode, difficulty, demoAdmin);
-    setActiveView(demoAdmin ? 'admin' : 'dashboard');
+  const completeSignInSession = async (user: Awaited<ReturnType<typeof signInWithGooglePopup>>) => {
+    const isAdmin = await resolveAdminStatus(user);
+    let profile = {
+      ...buildProfileFromFirebaseUser(user, mode, difficulty),
+      isAdmin,
+    };
+    if (avatarFile && authTab === 'register') {
+      try {
+        const uploadedUrl = await uploadPlayerAvatar(user.uid, avatarFile);
+        profile = { ...profile, avatarUrl: uploadedUrl };
+      } catch {
+        // Proceed even if storage avatar upload fails
+      }
+    }
+    const hydrated = await syncUserProfileToFirestore(profile);
+    setAuthenticatedPlayer(hydrated);
+    const savedStamps = await fetchUserProgressFromFirestore(user.uid, locations).catch(() => []);
+    if (savedStamps.length > 0) setStamps(savedStamps);
+
+    const targetView = postAuthView || (hydrated.isAdmin ? 'admin' : 'dashboard');
+    setPostAuthView(null);
+    setActiveView(targetView);
   };
 
   const handleGoogleLogin = async () => {
     setLoading(true);
     setError(null);
+    setNotice(null);
     try {
       const user = await signInWithGooglePopup();
-      const baseProfile = buildProfileFromFirebaseUser(user, mode, difficulty);
-      const hydrated = await syncUserProfileToFirestore(baseProfile);
-      setAuthenticatedPlayer(hydrated);
-      const savedStamps = await fetchUserProgressFromFirestore(user.uid, locations);
-      if (savedStamps.length > 0) setStamps(savedStamps);
-      setActiveView('dashboard');
+      await completeSignInSession(user);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Google Sign-In failed.';
-      setError(
-        msg.includes('operation-not-allowed')
-          ? 'Google Sign-In is not currently enabled on this project. Continue as Guest Explorer below to begin immediately.'
-          : msg
-      );
+      setError(formatFirebaseAuthError(err));
     } finally {
       setLoading(false);
     }
@@ -66,39 +87,52 @@ export const AuthModal: React.FC = () => {
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim() || !password.trim()) {
-      setError('Enter both email and password.');
+    setError(null);
+    setNotice(null);
+
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setError('Please enter your email address.');
       return;
     }
+
+    if (authTab === 'reset') {
+      setLoading(true);
+      try {
+        await sendPasswordReset(cleanEmail);
+        setNotice(`Password reset link sent to ${cleanEmail}. Check your inbox and spam folder.`);
+      } catch (err) {
+        setError(formatFirebaseAuthError(err));
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    if (!password || password.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+
+    if (authTab === 'register' && username.trim().length < 2) {
+      setError('Please enter an explorer name (at least 2 characters).');
+      return;
+    }
+
     setLoading(true);
-    setError(null);
     try {
       const user =
         authTab === 'register'
           ? await registerWithEmailCredentials(
-              email.trim(),
+              cleanEmail,
               password,
-              username.trim() || email.split('@')[0]
+              username.trim() || cleanEmail.split('@')[0]
             )
-          : await signInWithEmailCredentials(email.trim(), password);
+          : await signInWithEmailCredentials(cleanEmail, password);
 
-      let profile = buildProfileFromFirebaseUser(user, mode, difficulty);
-      if (avatarFile) {
-        const uploadedUrl = await uploadPlayerAvatar(user.uid, avatarFile);
-        profile = { ...profile, avatarUrl: uploadedUrl };
-      }
-      const hydrated = await syncUserProfileToFirestore(profile);
-      setAuthenticatedPlayer(hydrated);
-      const savedStamps = await fetchUserProgressFromFirestore(user.uid, locations);
-      if (savedStamps.length > 0) setStamps(savedStamps);
-      setActiveView('dashboard');
+      await completeSignInSession(user);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Authentication failed.';
-      setError(
-        msg.includes('operation-not-allowed')
-          ? 'Email/Password sign-in is disabled right now. Continue as Guest Explorer below.'
-          : msg
-      );
+      setError(formatFirebaseAuthError(err));
     } finally {
       setLoading(false);
     }
@@ -115,13 +149,23 @@ export const AuthModal: React.FC = () => {
         <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#102E2A]/15 dark:border-white/10">
           <div className="flex items-center gap-2.5">
             <Compass className="w-5 h-5 text-[#FFB800]" />
-            <h2 id="auth-modal-heading" className="text-lg font-bold">
-              Join Darjeeling Quest AI
-            </h2>
+            <div>
+              <h2 id="auth-modal-heading" className="text-lg font-bold">
+                {postAuthView === 'admin' ? 'Admin Dashboard Sign In' : 'Sign In to Darjeeling Quest AI'}
+              </h2>
+              <p className="text-xs text-[#030712]/65 dark:text-[#F5F1E8]/65">
+                {postAuthView === 'admin'
+                  ? 'Authorized administrators only: sign in with Google or Email & Password'
+                  : 'Verified account required for real-world GPS trails, passport stamps & rankings'}
+              </p>
+            </div>
           </div>
           <button
             type="button"
-            onClick={() => setAuthModalOpen(false)}
+            onClick={() => {
+              setPostAuthView(null);
+              setAuthModalOpen(false);
+            }}
             aria-label="Close sign in dialog"
             className="p-1.5 rounded-lg hover:bg-black/10 dark:hover:bg-white/10"
           >
@@ -129,173 +173,188 @@ export const AuthModal: React.FC = () => {
           </button>
         </div>
 
-        {/* Adventure Mode & Difficulty Selector */}
-        <div className="mt-4 space-y-3">
-          <div>
-            <p className="text-xs font-semibold text-[#102E2A] dark:text-[#FFB800] mb-1.5">
-              Choose Adventure Mode
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              {(['Solo Adventure', 'Team Adventure', 'Expedition Challenge'] as AdventureMode[]).map(
-                (item) => (
+        {/* Adventure Mode & Difficulty Selector (explorer sign-in only) */}
+        {postAuthView !== 'admin' && (
+          <div className="mt-4 space-y-3">
+            <div>
+              <p className="text-xs font-semibold text-[#102E2A] dark:text-[#FFB800] mb-1.5">
+                Choose Adventure Mode
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {(['Solo Adventure', 'Team Adventure', 'Expedition Challenge'] as AdventureMode[]).map(
+                  (item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => setMode(item)}
+                      className={`px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
+                        mode === item
+                          ? 'bg-[#102E2A] text-[#F5F1E8] border-[#FFB800] dark:bg-[#FFB800] dark:text-[#030712]'
+                          : 'border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5'
+                      }`}
+                    >
+                      {item}
+                    </button>
+                  )
+                )}
+              </div>
+            </div>
+
+            <div>
+              <p className="text-xs font-semibold text-[#102E2A] dark:text-[#FFB800] mb-1.5">
+                Difficulty & XP Multiplier
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                {(
+                  [
+                    { id: 'Beginner', mult: '1.0x XP' },
+                    { id: 'Explorer', mult: '1.5x XP' },
+                    { id: 'Legendary', mult: '2.25x XP' },
+                  ] as { id: DifficultyLevel; mult: string }[]
+                ).map((item) => (
                   <button
-                    key={item}
+                    key={item.id}
                     type="button"
-                    onClick={() => setMode(item)}
+                    onClick={() => setDifficulty(item.id)}
                     className={`px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
-                      mode === item
-                        ? 'bg-[#102E2A] text-[#F5F1E8] border-[#FFB800] dark:bg-[#FFB800] dark:text-[#030712]'
+                      difficulty === item.id
+                        ? 'bg-[#10B981] text-[#030712] border-[#10B981] font-semibold'
                         : 'border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5'
                     }`}
                   >
-                    {item}
+                    {item.id} · {item.mult}
                   </button>
-                )
-              )}
+                ))}
+              </div>
             </div>
           </div>
+        )}
 
-          <div>
-            <p className="text-xs font-semibold text-[#102E2A] dark:text-[#FFB800] mb-1.5">
-              Difficulty & XP Multiplier
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              {(
-                [
-                  { id: 'Beginner', mult: '1.0x XP' },
-                  { id: 'Explorer', mult: '1.5x XP' },
-                  { id: 'Legendary', mult: '2.25x XP' },
-                ] as { id: DifficultyLevel; mult: string }[]
-              ).map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setDifficulty(item.id)}
-                  className={`px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
-                    difficulty === item.id
-                      ? 'bg-[#10B981] text-[#030712] border-[#10B981] font-semibold'
-                      : 'border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5'
-                  }`}
-                >
-                  {item.id} · {item.mult}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Instant Guest Explorer Mode */}
-        <div className="mt-5 p-4 rounded-xl bg-[#102E2A] text-[#F5F1E8] border border-[#FFB800]/45 space-y-3">
-          <div className="flex items-start justify-between gap-2">
-            <div>
-              <p className="text-sm font-bold flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-[#FFB800]" />
-                Guest Explorer Mode
-              </p>
-              <p className="text-xs text-[#F5F1E8]/80 mt-0.5">
-                Play immediately on this device with live GPS, AI riddles, and camera landmark scanning — or sign in below to sync across devices.
-              </p>
-            </div>
-          </div>
-
-          <label className="flex items-center gap-2 text-xs text-[#F5F1E8]/85">
-            <input
-              type="checkbox"
-              checked={demoAdmin}
-              onChange={(e) => setDemoAdmin(e.target.checked)}
-              className="accent-[#FFB800]"
-            />
-            <Shield className="w-3.5 h-3.5 text-[#8B5CF6]" />
-            <span>Open Organizer Admin Console</span>
-          </label>
-
-          <button
-            type="button"
-            onClick={handleDemoStart}
-            className="w-full py-2.5 rounded-lg bg-[#FFB800] text-[#030712] font-bold text-sm hover:bg-[#e5a600] transition-colors"
-          >
-            Continue as Guest Explorer
-          </button>
-        </div>
-
-        {/* Firebase Authentication Options */}
-        <div className="mt-5 pt-5 border-t border-[#102E2A]/15 dark:border-white/10 space-y-3">
+        {/* Real Firebase Authentication */}
+        <div className={`${postAuthView !== 'admin' ? 'mt-5 pt-5 border-t border-[#102E2A]/15 dark:border-white/10' : 'mt-5'} space-y-4`}>
           <button
             type="button"
             disabled={loading}
             onClick={handleGoogleLogin}
-            className="w-full py-2.5 px-4 rounded-lg border border-[#102E2A]/25 dark:border-white/20 bg-white dark:bg-[#030712] text-sm font-semibold flex items-center justify-center gap-2 hover:bg-black/5 dark:hover:bg-white/5 transition-colors"
+            className="w-full py-2.5 px-4 rounded-xl border border-[#102E2A]/25 dark:border-white/20 bg-white dark:bg-[#030712] text-sm font-semibold flex items-center justify-center gap-2.5 hover:bg-black/5 dark:hover:bg-white/5 transition-colors disabled:opacity-60"
           >
-            <Users className="w-4 h-4 text-[#FFB800]" />
-            Continue with Google Sign-In
+            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                fill="#EA4335"
+                d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.5 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.6H12z"
+              />
+            </svg>
+            <span>Continue with Google</span>
           </button>
 
-          <div className="flex items-center gap-2 text-xs">
+          <div className="relative flex items-center justify-center text-[11px] uppercase tracking-wider text-[#030712]/50 dark:text-[#F5F1E8]/50">
+            <span className="h-px flex-1 bg-[#102E2A]/15 dark:bg-white/10" />
+            <span className="px-3">or email & password</span>
+            <span className="h-px flex-1 bg-[#102E2A]/15 dark:bg-white/10" />
+          </div>
+
+          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#102E2A]/10 dark:bg-white/5 text-xs">
             <button
               type="button"
-              onClick={() => setAuthTab('signin')}
-              className={`flex-1 py-1.5 rounded-md font-semibold ${
+              onClick={() => {
+                setAuthTab('signin');
+                setError(null);
+                setNotice(null);
+              }}
+              className={`py-2 rounded-lg font-semibold transition-colors ${
                 authTab === 'signin'
-                  ? 'bg-[#102E2A]/15 dark:bg-white/15'
-                  : 'opacity-65 hover:opacity-100'
+                  ? 'bg-[#102E2A] text-[#F5F1E8] dark:bg-[#FFB800] dark:text-[#030712]'
+                  : 'opacity-70 hover:opacity-100'
               }`}
             >
               Email Sign In
             </button>
             <button
               type="button"
-              onClick={() => setAuthTab('register')}
-              className={`flex-1 py-1.5 rounded-md font-semibold ${
+              onClick={() => {
+                setAuthTab('register');
+                setError(null);
+                setNotice(null);
+              }}
+              className={`py-2 rounded-lg font-semibold transition-colors ${
                 authTab === 'register'
-                  ? 'bg-[#102E2A]/15 dark:bg-white/15'
-                  : 'opacity-65 hover:opacity-100'
+                  ? 'bg-[#102E2A] text-[#F5F1E8] dark:bg-[#FFB800] dark:text-[#030712]'
+                  : 'opacity-70 hover:opacity-100'
               }`}
             >
               Create Account
             </button>
           </div>
 
-          <form onSubmit={handleEmailSubmit} className="space-y-2.5">
+          <form onSubmit={handleEmailSubmit} className="space-y-3">
             {authTab === 'register' && (
-              <>
-                <label htmlFor="auth-username" className="sr-only">
-                  Explorer Username
+              <div>
+                <label htmlFor="auth-username" className="block text-xs font-medium mb-1">
+                  Explorer Name
                 </label>
                 <input
                   id="auth-username"
                   type="text"
+                  required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="Explorer Username"
-                  className="w-full px-3.5 py-2 rounded-lg border border-[#102E2A]/20 dark:border-white/15 bg-white dark:bg-[#030712] text-sm"
+                  placeholder="e.g. Tenzing Norgay"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#102E2A]/20 dark:border-white/15 bg-white dark:bg-[#030712] text-sm focus:outline-none focus:ring-2 focus:ring-[#FFB800]"
                 />
-              </>
+              </div>
             )}
-            <label htmlFor="auth-email" className="sr-only">
-              Email Address
-            </label>
-            <input
-              id="auth-email"
-              type="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="Email address"
-              className="w-full px-3.5 py-2 rounded-lg border border-[#102E2A]/20 dark:border-white/15 bg-white dark:bg-[#030712] text-sm"
-            />
-            <label htmlFor="auth-password" className="sr-only">
-              Password
-            </label>
-            <input
-              id="auth-password"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Password (6+ characters)"
-              className="w-full px-3.5 py-2 rounded-lg border border-[#102E2A]/20 dark:border-white/15 bg-white dark:bg-[#030712] text-sm"
-            />
+
+            <div>
+              <label htmlFor="auth-email" className="block text-xs font-medium mb-1">
+                Email Address
+              </label>
+              <input
+                id="auth-email"
+                type="email"
+                required
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@example.com"
+                className="w-full px-3.5 py-2.5 rounded-lg border border-[#102E2A]/20 dark:border-white/15 bg-white dark:bg-[#030712] text-sm focus:outline-none focus:ring-2 focus:ring-[#FFB800]"
+              />
+            </div>
+
+            {authTab !== 'reset' && (
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label htmlFor="auth-password" className="block text-xs font-medium">
+                    Password
+                  </label>
+                  {authTab === 'signin' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthTab('reset');
+                        setError(null);
+                        setNotice(null);
+                      }}
+                      className="text-[11px] font-semibold text-[#FFB800] hover:underline"
+                    >
+                      Forgot password?
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="auth-password"
+                  type="password"
+                  required
+                  autoComplete={authTab === 'register' ? 'new-password' : 'current-password'}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimum 6 characters"
+                  className="w-full px-3.5 py-2.5 rounded-lg border border-[#102E2A]/20 dark:border-white/15 bg-white dark:bg-[#030712] text-sm focus:outline-none focus:ring-2 focus:ring-[#FFB800]"
+                />
+              </div>
+            )}
 
             {authTab === 'register' && (
-              <label className="flex items-center gap-2 text-xs text-[#030712]/75 dark:text-[#F5F1E8]/75 cursor-pointer">
+              <label className="flex items-center gap-2 text-xs text-[#030712]/75 dark:text-[#F5F1E8]/75 cursor-pointer pt-1">
                 <Upload className="w-3.5 h-3.5 text-[#FFB800]" />
                 <span>{avatarFile ? avatarFile.name : 'Optional profile photo upload'}</span>
                 <input
@@ -310,16 +369,39 @@ export const AuthModal: React.FC = () => {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-2.5 rounded-lg bg-[#10B981] text-[#030712] font-semibold text-sm flex items-center justify-center gap-2 hover:bg-[#0ea572] disabled:opacity-60"
+              className="w-full py-2.5 rounded-xl bg-[#10B981] text-[#030712] font-bold text-sm flex items-center justify-center gap-2 hover:bg-[#0ea572] disabled:opacity-60 transition-colors"
             >
-              <Mail className="w-4 h-4" />
+              {authTab === 'reset' ? <KeyRound className="w-4 h-4" /> : <Mail className="w-4 h-4" />}
               {loading
                 ? 'Authenticating...'
                 : authTab === 'register'
-                  ? 'Create Explorer Profile'
-                  : 'Sign In with Email'}
+                  ? 'Create Explorer Account'
+                  : authTab === 'reset'
+                    ? 'Send Password Reset Email'
+                    : 'Sign In with Email'}
             </button>
+
+            {authTab === 'reset' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthTab('signin');
+                  setError(null);
+                  setNotice(null);
+                }}
+                className="w-full text-center text-xs font-semibold text-[#FFB800] hover:underline"
+              >
+                Back to Email Sign In
+              </button>
+            )}
           </form>
+
+          {notice && (
+            <div className="p-3 rounded-lg bg-[#10B981]/15 border border-[#10B981]/35 text-xs text-[#10B981] flex items-center gap-2">
+              <CheckCircle2 className="w-4 h-4 shrink-0" />
+              <span>{notice}</span>
+            </div>
+          )}
 
           {error && (
             <div className="p-3 rounded-lg bg-red-500/15 border border-red-500/30 text-xs text-red-500">

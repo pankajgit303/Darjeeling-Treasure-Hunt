@@ -15,7 +15,6 @@ const basePlayer: PlayerProfile = {
   adventureMode: 'Expedition Challenge',
   difficulty: 'Explorer',
   language: 'en',
-  isDemo: false,
   isAdmin: false,
 };
 

@@ -27,6 +27,12 @@ import {
   Users,
   Wand2,
 } from 'lucide-react';
+import {
+  refreshFirebaseUser,
+  resendVerificationEmail,
+  resolveAdminStatus,
+  signOutFirebase,
+} from '../lib/firebase';
 import { useQuestStore } from '../store/questStore';
 import {
   AdventureMode,
@@ -127,7 +133,9 @@ export const AdminDashboard: React.FC = () => {
     resolveSuspiciousLog,
     refreshSuspiciousLogs,
     setAuthModalOpen,
-    startDemoExplorer,
+    setPostAuthView,
+    setAuthenticatedPlayer,
+    logoutPlayer,
     selectLocation,
     setActiveView,
   } = useQuestStore();
@@ -175,6 +183,8 @@ export const AdminDashboard: React.FC = () => {
 
   // Security Filter State
   const [securityFilter, setSecurityFilter] = useState<'all' | 'flagged' | 'cleared'>('all');
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
+  const [checkingAuth, setCheckingAuth] = useState(false);
 
   const generatedPassportId = useMemo(
     () => generatePassportId(`${passportSeed}:${passportName.trim() || 'explorer'}`),
@@ -241,10 +251,10 @@ export const AdminDashboard: React.FC = () => {
   }, [tab, locations]);
 
   useEffect(() => {
-    if (tab === 'security') {
+    if (player?.isAdmin && tab === 'security') {
       void refreshSuspiciousLogs();
     }
-  }, [tab, refreshSuspiciousLogs]);
+  }, [player?.isAdmin, tab, refreshSuspiciousLogs]);
 
   // Ensure previewLocId stays valid if locations change
   useEffect(() => {
@@ -252,6 +262,38 @@ export const AdminDashboard: React.FC = () => {
       setPreviewLocId(locations[0].id);
     }
   }, [locations, previewLocId]);
+
+  const directoryExplorers = useMemo(() => {
+    const map = new Map(leaderboard.map((entry) => [entry.uid, entry]));
+    if (player && !map.has(player.uid)) {
+      map.set(player.uid, {
+        uid: player.uid,
+        username: player.username,
+        xp: player.xp,
+        level: player.level,
+        stampsCount: 0,
+        mode: player.adventureMode,
+        teamName: player.teamName,
+        isCurrentUser: true,
+      });
+    }
+    const q = passportSearch.trim().toLowerCase();
+    return Array.from(map.values())
+      .map((entry) => ({
+        ...entry,
+        passportId:
+          player && entry.uid === player.uid
+            ? player.passportId
+            : generatePassportId(entry.uid),
+      }))
+      .filter((entry) => {
+        if (!q) return true;
+        return (
+          entry.username.toLowerCase().includes(q) ||
+          entry.passportId.toLowerCase().includes(q)
+        );
+      });
+  }, [leaderboard, player, passportSearch]);
 
   const copyTextWithNotice = async (key: string, value: string) => {
     try {
@@ -266,32 +308,122 @@ export const AdminDashboard: React.FC = () => {
   };
 
   if (!player?.isAdmin) {
+    const handleRefreshAdminStatus = async () => {
+      setCheckingAuth(true);
+      setAuthNotice(null);
+      try {
+        const refreshed = await refreshFirebaseUser();
+        if (refreshed && player) {
+          const isAdmin = await resolveAdminStatus(refreshed);
+          setAuthenticatedPlayer({
+            ...player,
+            emailVerified: refreshed.emailVerified,
+            isAdmin,
+          });
+          if (!refreshed.emailVerified) {
+            setAuthNotice('Your email is still unverified. Click the link in your inbox first, then refresh.');
+          } else if (!isAdmin) {
+            setAuthNotice(`Signed in as ${refreshed.email}, which does not have organizer admin permissions.`);
+          }
+        }
+      } finally {
+        setCheckingAuth(false);
+      }
+    };
+
+    const handleResendAdminVerification = async () => {
+      try {
+        await resendVerificationEmail();
+        setAuthNotice(`Verification email sent to ${player?.email}.`);
+      } catch (err) {
+        setAuthNotice(err instanceof Error ? err.message : 'Unable to send verification email.');
+      }
+    };
+
+    const handleSwitchToAdminAccount = async () => {
+      try {
+        await signOutFirebase();
+      } catch {
+        // Ignore sign-out network errors and clear local session
+      }
+      logoutPlayer();
+      setPostAuthView('admin');
+      setAuthModalOpen(true);
+    };
+
     return (
       <section className="max-w-2xl mx-auto px-4 sm:px-6 py-16 text-center space-y-5">
         <div className="w-14 h-14 mx-auto rounded-2xl bg-[#8B5CF6]/15 border border-[#8B5CF6]/35 flex items-center justify-center">
           <Shield className="w-7 h-7 text-[#8B5CF6]" />
         </div>
-        <h1 className="font-display text-2xl sm:text-3xl font-bold">Organizer Admin Dashboard</h1>
-        <p className="text-sm text-[#030712]/75 dark:text-[#F5F1E8]/75 max-w-md mx-auto">
-          Build mystery locations with auto-generated passport stamps & QR checkpoints, issue digital
-          explorer passports, manage events, and review GPS integrity alerts.
-        </p>
-        <div className="flex flex-wrap items-center justify-center gap-3">
-          <button
-            type="button"
-            onClick={() => setAuthModalOpen(true)}
-            className="px-5 py-2.5 rounded-xl bg-[#8B5CF6] text-white font-semibold text-sm hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
-          >
-            Organizer Sign In
-          </button>
-          <button
-            type="button"
-            onClick={() => startDemoExplorer('Expedition Challenge', 'Explorer', true)}
-            className="px-5 py-2.5 rounded-xl border border-[#102E2A]/25 dark:border-white/20 text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/10 transition-colors whitespace-nowrap shrink-0"
-          >
-            Open Organizer Console
-          </button>
-        </div>
+        <h1 className="font-display text-2xl sm:text-3xl font-bold">Admin Dashboard Access</h1>
+
+        {!player ? (
+          <>
+            <p className="text-sm text-[#030712]/75 dark:text-[#F5F1E8]/75 max-w-md mx-auto">
+              Only authorized administrator accounts can access the Admin Dashboard. Sign in using <strong>Continue with Google</strong> or <strong>Email &amp; Password</strong>.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setPostAuthView('admin');
+                setAuthModalOpen(true);
+              }}
+              className="px-6 py-2.5 rounded-xl bg-[#8B5CF6] text-white font-semibold text-sm hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
+            >
+              Sign In as Admin
+            </button>
+          </>
+        ) : !player.emailVerified ? (
+          <>
+            <p className="text-sm text-[#030712]/75 dark:text-[#F5F1E8]/75 max-w-md mx-auto">
+              Signed in as <strong>{player.email}</strong>. Email verification is required before accessing admin controls.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => void handleResendAdminVerification()}
+                className="px-4 py-2.5 rounded-xl border border-[#8B5CF6]/40 text-sm font-semibold hover:bg-[#8B5CF6]/10"
+              >
+                Resend Verification Email
+              </button>
+              <button
+                type="button"
+                disabled={checkingAuth}
+                onClick={() => void handleRefreshAdminStatus()}
+                className="px-5 py-2.5 rounded-xl bg-[#8B5CF6] text-white font-semibold text-sm hover:opacity-90 disabled:opacity-60"
+              >
+                {checkingAuth ? 'Checking...' : 'Refresh Verification Status'}
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleSwitchToAdminAccount()}
+                className="px-4 py-2.5 rounded-xl border border-[#102E2A]/20 dark:border-white/15 text-sm font-semibold hover:bg-black/5 dark:hover:bg-white/5"
+              >
+                Switch Account
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="text-sm text-[#030712]/75 dark:text-[#F5F1E8]/75 max-w-md mx-auto">
+              Signed in as <strong>{player.email}</strong>. Admin Dashboard access is restricted exclusively to authorized administrator accounts.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => void handleSwitchToAdminAccount()}
+                className="px-5 py-2.5 rounded-xl bg-[#8B5CF6] text-white font-semibold text-sm hover:opacity-90"
+              >
+                Sign Out &amp; Switch to Admin Account
+              </button>
+            </div>
+          </>
+        )}
+
+        {authNotice && (
+          <p className="text-xs text-[#FFB800] max-w-md mx-auto">{authNotice}</p>
+        )}
       </section>
     );
   }
@@ -497,7 +629,7 @@ export const AdminDashboard: React.FC = () => {
 
   const handleIssueWalkInPassport = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanName = passportName.trim() || 'Guest Explorer';
+    const cleanName = passportName.trim() || 'Darjeeling Explorer';
     const nextSeed = `walkin-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
     const newId = generatePassportId(`${passportSeed}:${cleanName}`);
     const payload = JSON.stringify({
@@ -577,38 +709,6 @@ export const AdminDashboard: React.FC = () => {
       l.subtitle.toLowerCase().includes(q)
     );
   });
-
-  const directoryExplorers = useMemo(() => {
-    const map = new Map(leaderboard.map((entry) => [entry.uid, entry]));
-    if (player && !map.has(player.uid)) {
-      map.set(player.uid, {
-        uid: player.uid,
-        username: player.username,
-        xp: player.xp,
-        level: player.level,
-        stampsCount: 0,
-        mode: player.adventureMode,
-        teamName: player.teamName,
-        isCurrentUser: true,
-      });
-    }
-    const q = passportSearch.trim().toLowerCase();
-    return Array.from(map.values())
-      .map((entry) => ({
-        ...entry,
-        passportId:
-          player && entry.uid === player.uid
-            ? player.passportId
-            : generatePassportId(entry.uid),
-      }))
-      .filter((entry) => {
-        if (!q) return true;
-        return (
-          entry.username.toLowerCase().includes(q) ||
-          entry.passportId.toLowerCase().includes(q)
-        );
-      });
-  }, [leaderboard, player, passportSearch]);
 
   const filteredSecurityLogs = suspiciousLogs.filter((log) => {
     if (securityFilter === 'all') return true;
@@ -1445,7 +1545,6 @@ export const AdminDashboard: React.FC = () => {
                       adventureMode: entry.mode,
                       difficulty: 'Explorer',
                       language: 'en',
-                      isDemo: false,
                       isAdmin: false,
                     },
                     mockStamps,

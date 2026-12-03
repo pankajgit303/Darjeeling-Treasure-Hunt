@@ -12,7 +12,7 @@ import { computeCompletionPercent } from '../utils/questLogic';
 import { DigitalBadgeEmblem, DigitalBadgeModal } from './DigitalBadgeEmblem';
 
 export const ExplorerPassport: React.FC = () => {
-  const { player, locations, stamps, selectLocation, setActiveView } = useQuestStore();
+  const { player, locations, stamps, selectLocation, setActiveView, setPostAuthView, setAuthModalOpen } = useQuestStore();
   const stampMap = new Map(stamps.map((s) => [s.locationId, s]));
   const completionPct = computeCompletionPercent(stamps.length, locations.length);
 
@@ -31,6 +31,30 @@ export const ExplorerPassport: React.FC = () => {
 
   const [selectedBadge, setSelectedBadge] = useState<EvaluatedLevelBadge | null>(null);
   const [shareFeedbackMap, setShareFeedbackMap] = useState<Record<string, string>>({});
+
+  if (!player) {
+    return (
+      <section className="max-w-3xl mx-auto px-4 sm:px-6 py-16 text-center space-y-5">
+        <div className="w-14 h-14 mx-auto rounded-2xl bg-[#102E2A] text-[#FFB800] flex items-center justify-center">
+          <Award className="w-7 h-7" />
+        </div>
+        <h1 className="font-display text-3xl font-bold">Himalayan Explorer Passport</h1>
+        <p className="text-sm text-[#030712]/75 dark:text-[#F5F1E8]/75 max-w-md mx-auto">
+          Sign in with Google or Email & Password to view your personalized digital badges, verified checkpoint stamps, and passport credentials.
+        </p>
+        <button
+          type="button"
+          onClick={() => {
+            setPostAuthView('passport');
+            setAuthModalOpen(true);
+          }}
+          className="px-6 py-2.5 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-sm hover:bg-[#e5a600] transition-colors"
+        >
+          Sign In with Email or Google
+        </button>
+      </section>
+    );
+  }
 
   const handleShareBadge = async (badge: EvaluatedLevelBadge, scopeKey: string) => {
     const res = await shareDigitalBadge(badge);
@@ -54,10 +78,10 @@ export const ExplorerPassport: React.FC = () => {
             <span>Himalayan Explorer Passport</span>
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold">
-            {player?.username || 'Guest Explorer'}
+            {player.username}
           </h1>
           <p className="font-mono-tabular text-xs text-[#F5F1E8]/80">
-            Passport {player?.passportId || 'GHUM26-GUEST'} · Level {player?.level || 1} · {stamps.length}/{locations.length} Stamps ({completionPct}%) · {earnedBadges.length}/{levelBadges.length} Badges
+            Passport {player.passportId} · Level {player.level} · {stamps.length}/{locations.length} Stamps ({completionPct}%) · {earnedBadges.length}/{levelBadges.length} Badges
           </p>
         </div>
 
@@ -147,7 +171,7 @@ export const ExplorerPassport: React.FC = () => {
               Level-Wise Digital Badges
             </h2>
             <p className="text-xs text-[#030712]/70 dark:text-[#F5F1E8]/70 mt-0.5">
-              Personalized milestone badges for {player?.username || 'Guest Explorer'} · Download high-resolution PNG cards or share your progress
+              Personalized milestone badges for {player.username} · Download high-resolution PNG cards or share your progress
             </p>
           </div>
           <p className="font-mono-tabular text-xs font-semibold text-[#10B981]">
