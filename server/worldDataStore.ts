@@ -175,6 +175,12 @@ export class WorldDataStore {
     return this.state.locations;
   }
 
+  resetLocationsToDefaults(): DestinationLocation[] {
+    this.state.locations = [...DARJEELING_LOCATIONS];
+    this.save();
+    return this.state.locations;
+  }
+
   getEvents(): FestivalEvent[] {
     return this.state.events;
   }
@@ -189,6 +195,12 @@ export class WorldDataStore {
     this.state.events = this.state.events.map((e) =>
       e.id === eventId ? { ...e, active: !e.active } : e
     );
+    this.save();
+    return this.state.events;
+  }
+
+  deleteEvent(eventId: string): FestivalEvent[] {
+    this.state.events = this.state.events.filter((e) => e.id !== eventId);
     this.save();
     return this.state.events;
   }

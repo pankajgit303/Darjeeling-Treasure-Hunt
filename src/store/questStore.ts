@@ -107,8 +107,10 @@ interface QuestStoreState {
   // Admin actions
   addOrUpdateLocation: (loc: DestinationLocation) => void;
   deleteLocation: (locationId: string) => void;
+  resetLocationsToDefaults: () => void;
   toggleEventActive: (eventId: string) => void;
   addFestivalEvent: (event: FestivalEvent) => void;
+  deleteFestivalEvent: (eventId: string) => void;
   resolveSuspiciousLog: (logId: string) => void;
   resetDemoProgress: () => void;
 }
@@ -595,6 +597,18 @@ export const useQuestStore = create<QuestStoreState>()(
         void deleteLocationFromFirestore(locationId).catch(() => {});
       },
 
+      resetLocationsToDefaults: () => {
+        set({ locations: DARJEELING_LOCATIONS });
+        void fetch('/api/locations/reset', {
+          method: 'POST',
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data: { locations?: DestinationLocation[] } | null) => {
+            if (data?.locations) set({ locations: data.locations });
+          })
+          .catch(() => {});
+      },
+
       toggleEventActive: (eventId) => {
         let updatedEvent: FestivalEvent | undefined;
         set((state) => ({
@@ -634,6 +648,20 @@ export const useQuestStore = create<QuestStoreState>()(
           })
           .catch(() => {});
         void syncEventToFirestore(event).catch(() => {});
+      },
+
+      deleteFestivalEvent: (eventId) => {
+        set((state) => ({
+          events: state.events.filter((e) => e.id !== eventId),
+        }));
+        void fetch(`/api/events/${encodeURIComponent(eventId)}`, {
+          method: 'DELETE',
+        })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((data: { events?: FestivalEvent[] } | null) => {
+            if (data?.events) set({ events: data.events });
+          })
+          .catch(() => {});
       },
 
       resolveSuspiciousLog: (logId) => {

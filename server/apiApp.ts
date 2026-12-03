@@ -206,6 +206,11 @@ export function createApiApp(): express.Express {
     res.json({ locations });
   });
 
+  app.post('/api/locations/reset', (_req, res) => {
+    const locations = worldStore.resetLocationsToDefaults();
+    res.json({ locations });
+  });
+
   // Persistent Trail Events
   app.get('/api/events', (_req, res) => {
     res.json({ events: worldStore.getEvents() });
@@ -224,6 +229,118 @@ export function createApiApp(): express.Express {
   app.patch('/api/events/:id/toggle', (req, res) => {
     const events = worldStore.toggleEvent(req.params.id);
     res.json({ events });
+  });
+
+  app.delete('/api/events/:id', (req, res) => {
+    const events = worldStore.deleteEvent(req.params.id);
+    res.json({ events });
+  });
+
+  // Admin: Auto-Draft Mystery Riddles, Hints & Heritage Context via Gemini
+  app.post('/api/admin/draft-mystery', async (req, res) => {
+    try {
+      const {
+        name,
+        subtitle = '',
+        elevationMeters = 2100,
+        notes = '',
+      } = req.body as {
+        name?: string;
+        subtitle?: string;
+        elevationMeters?: number;
+        notes?: string;
+      };
+
+      if (!name || !name.trim()) {
+        res.status(400).json({ error: 'Location name is required to draft a mystery.' });
+        return;
+      }
+
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.status(503).json({
+          error: 'GEMINI_API_KEY is not configured in Settings > Secrets. Add it to auto-draft mysteries with AI.',
+          code: 'GEMINI_NOT_CONFIGURED',
+        });
+        return;
+      }
+
+      const promptText = [
+        `Draft a complete Darjeeling treasure hunt mystery checkpoint package for the landmark: "${name.trim()}".`,
+        subtitle.trim() ? `Subtitle / Theme: ${subtitle.trim()}.` : '',
+        `Elevation: ${Number(elevationMeters) || 2100} metres ASL.`,
+        notes.trim() ? `Organizer notes: ${notes.trim()}.` : '',
+        `Requirements:`,
+        `1. Create 3 atmospheric riddles (beginner, explorer, legendary) that NEVER mention "${name.trim()}" or give away the name directly.`,
+        `2. Provide 3 progressive hints (subtle to clear) without naming "${name.trim()}" directly.`,
+        `3. Write a concise, accurate 1-2 sentence historySummary and a 1-sentence culturalHighlight.`,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const response = await generateContentWithRetry(ai, {
+        model: MODEL_TEXT,
+        contents: promptText,
+        config: {
+          systemInstruction:
+            'You are the master expedition curator for Darjeeling Quest AI. Return strictly grounded, non-spoiling riddles and concise cultural metadata as JSON.',
+          responseMimeType: 'application/json',
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              beginnerRiddle: { type: Type.STRING },
+              explorerRiddle: { type: Type.STRING },
+              legendaryRiddle: { type: Type.STRING },
+              hints: {
+                type: Type.ARRAY,
+                items: { type: Type.STRING },
+              },
+              historySummary: { type: Type.STRING },
+              culturalHighlight: { type: Type.STRING },
+            },
+            required: [
+              'beginnerRiddle',
+              'explorerRiddle',
+              'legendaryRiddle',
+              'hints',
+              'historySummary',
+              'culturalHighlight',
+            ],
+          },
+        },
+      });
+
+      const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+        beginnerRiddle?: string;
+        explorerRiddle?: string;
+        legendaryRiddle?: string;
+        hints?: string[];
+        historySummary?: string;
+        culturalHighlight?: string;
+      };
+
+      if (!parsed.explorerRiddle) {
+        res.status(502).json({
+          error: 'Gemini returned an incomplete mystery draft.',
+          code: 'EMPTY_RESPONSE',
+          retryable: true,
+        });
+        return;
+      }
+
+      res.json({
+        defaultRiddles: {
+          Beginner: parsed.beginnerRiddle || parsed.explorerRiddle,
+          Explorer: parsed.explorerRiddle,
+          Legendary: parsed.legendaryRiddle || parsed.explorerRiddle,
+        },
+        defaultHints: Array.isArray(parsed.hints) ? parsed.hints.slice(0, 3) : [],
+        historySummary: parsed.historySummary || `${name.trim()} heritage waypoint in Darjeeling.`,
+        culturalHighlight: parsed.culturalHighlight || 'Curated Himalayan expedition landmark.',
+      });
+    } catch (err) {
+      sendGeminiError(res, err);
+    }
   });
 
   // Real Persisted Leaderboard
