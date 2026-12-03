@@ -1,4 +1,4 @@
-import { Coordinates, DifficultyLevel } from '../src/types/quest';
+import { Coordinates, DifficultyLevel } from '../src/types/quest.js';
 
 export interface ServerLocationAnswer {
   id: string;

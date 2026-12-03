@@ -1,14 +1,14 @@
 import fs from 'fs';
 import path from 'path';
-import { DARJEELING_LOCATIONS, INITIAL_EVENTS } from '../src/data/darjeelingLocations';
+import { DARJEELING_LOCATIONS, INITIAL_EVENTS } from '../src/data/darjeelingLocations.js';
 import {
   DestinationLocation,
   FestivalEvent,
   LeaderboardEntry,
   SuspiciousSubmissionLog,
   TeamInfo,
-} from '../src/types/quest';
-import { SERVER_LOCATION_ANSWERS, ServerLocationAnswer } from './riddleAnswers';
+} from '../src/types/quest.js';
+import { SERVER_LOCATION_ANSWERS, ServerLocationAnswer } from './riddleAnswers.js';
 
 export interface DarjeelingConditions {
   latitude: number;

@@ -6,18 +6,18 @@ import {
   computeRewardXp,
   detectSuspiciousJump,
   scoreAnswerMatch,
-} from '../src/utils/questLogic';
-import { getDifficultyLabel } from './riddleAnswers';
+} from '../src/utils/questLogic.js';
+import { getDifficultyLabel } from './riddleAnswers.js';
 import {
   generateContentWithRetry,
   parseGeminiApiError,
   PRIMARY_GEMINI_MODEL,
-} from './geminiHelper';
+} from './geminiHelper.js';
 import {
   DarjeelingConditions,
   describeWmoWeatherCode,
   worldStore,
-} from './worldDataStore';
+} from './worldDataStore.js';
 import {
   Coordinates,
   DestinationLocation,
@@ -25,7 +25,7 @@ import {
   FestivalEvent,
   LanguageCode,
   LeaderboardEntry,
-} from '../src/types/quest';
+} from '../src/types/quest.js';
 
 const MODEL_TEXT = PRIMARY_GEMINI_MODEL;
 

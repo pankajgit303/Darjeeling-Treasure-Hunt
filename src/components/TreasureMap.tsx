@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Component, ErrorInfo, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AdvancedMarker,
   APILoadingStatus,
@@ -225,33 +225,41 @@ const MapViewportController: React.FC<MapViewportControllerProps> = ({
   const prevLocIdRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (!map) return;
+    if (!map || typeof map.panTo !== 'function') return;
     if (prevLocIdRef.current !== selectedLocation.id) {
       prevLocIdRef.current = selectedLocation.id;
-      map.panTo(toLatLng(selectedLocation.coords));
-      const currentZoom = map.getZoom();
-      if (typeof currentZoom === 'number' && currentZoom < 13) {
-        map.setZoom(14);
+      try {
+        map.panTo(toLatLng(selectedLocation.coords));
+        const currentZoom = map.getZoom();
+        if (typeof currentZoom === 'number' && currentZoom < 13) {
+          map.setZoom(14);
+        }
+      } catch {
+        // Ignore imperative map errors if Maps instance is tearing down
       }
     }
   }, [map, selectedLocation.id, selectedLocation.coords]);
 
   useEffect(() => {
-    if (!map || !cameraCommand) return;
-    if (cameraCommand.type === 'target') {
-      map.panTo(toLatLng(selectedLocation.coords));
-      map.setZoom(15);
-    } else if (cameraCommand.type === 'explorer') {
-      map.panTo(effectiveCoords);
-      map.setZoom(15);
-    } else if (cameraCommand.type === 'point' && cameraCommand.point) {
-      map.panTo(cameraCommand.point);
-      map.setZoom(16);
-    } else if (cameraCommand.type === 'fit-all' && coreLib?.LatLngBounds) {
-      const bounds = new coreLib.LatLngBounds();
-      locations.forEach((loc) => bounds.extend(toLatLng(loc.coords)));
-      bounds.extend(effectiveCoords);
-      map.fitBounds(bounds as unknown as Parameters<typeof map.fitBounds>[0], 56);
+    if (!map || !cameraCommand || typeof map.panTo !== 'function') return;
+    try {
+      if (cameraCommand.type === 'target') {
+        map.panTo(toLatLng(selectedLocation.coords));
+        map.setZoom(15);
+      } else if (cameraCommand.type === 'explorer') {
+        map.panTo(effectiveCoords);
+        map.setZoom(15);
+      } else if (cameraCommand.type === 'point' && cameraCommand.point) {
+        map.panTo(cameraCommand.point);
+        map.setZoom(16);
+      } else if (cameraCommand.type === 'fit-all' && coreLib?.LatLngBounds) {
+        const bounds = new coreLib.LatLngBounds();
+        locations.forEach((loc) => bounds.extend(toLatLng(loc.coords)));
+        bounds.extend(effectiveCoords);
+        map.fitBounds(bounds as unknown as Parameters<typeof map.fitBounds>[0], 56);
+      }
+    } catch {
+      // Ignore imperative map errors if Maps instance is tearing down
     }
   }, [map, coreLib, cameraCommand, locations, selectedLocation.coords, effectiveCoords]);
 
@@ -274,19 +282,28 @@ const CheckpointGeofenceCircle: React.FC<CheckpointGeofenceCircleProps> = ({
 
   useEffect(() => {
     if (!map || !mapsLib?.Circle) return;
-    const circle = new mapsLib.Circle({
-      map,
-      center,
-      radius: radiusMeters,
-      clickable: false,
-      strokeColor: unlocked ? '#10B981' : '#FFB800',
-      strokeOpacity: 0.75,
-      strokeWeight: 2,
-      fillColor: unlocked ? '#10B981' : '#FFB800',
-      fillOpacity: 0.14,
-    });
+    let circle: { setMap: (m: unknown) => void } | null = null;
+    try {
+      circle = new mapsLib.Circle({
+        map,
+        center,
+        radius: radiusMeters,
+        clickable: false,
+        strokeColor: unlocked ? '#10B981' : '#FFB800',
+        strokeOpacity: 0.75,
+        strokeWeight: 2,
+        fillColor: unlocked ? '#10B981' : '#FFB800',
+        fillOpacity: 0.14,
+      });
+    } catch {
+      return;
+    }
     return () => {
-      circle.setMap(null);
+      try {
+        circle?.setMap(null);
+      } catch {
+        // Ignore cleanup errors if Google Maps unloaded
+      }
     };
   }, [map, mapsLib, center.lat, center.lng, radiusMeters, unlocked]);
 
@@ -315,7 +332,13 @@ const RouteOverlay: React.FC<RouteOverlayProps> = ({
   useEffect(() => {
     if (!map || !routesLib) return;
 
-    polylinesRef.current.forEach((p) => p.setMap(null));
+    polylinesRef.current.forEach((p) => {
+      try {
+        p.setMap(null);
+      } catch {
+        // Ignore cleanup errors if Google Maps unloaded
+      }
+    });
     polylinesRef.current = [];
 
     let cancelled = false;
@@ -372,8 +395,12 @@ const RouteOverlay: React.FC<RouteOverlayProps> = ({
         });
         polylinesRef.current = created;
 
-        if (primary.viewport) {
-          map.fitBounds(primary.viewport as Parameters<typeof map.fitBounds>[0], 64);
+        if (primary.viewport && typeof map.fitBounds === 'function') {
+          try {
+            map.fitBounds(primary.viewport as Parameters<typeof map.fitBounds>[0], 64);
+          } catch {
+            // Ignore viewport fit error if Maps instance is tearing down
+          }
         }
 
         const rawSteps = primary.legs?.[0]?.steps || [];
@@ -418,7 +445,13 @@ const RouteOverlay: React.FC<RouteOverlayProps> = ({
 
     return () => {
       cancelled = true;
-      polylinesRef.current.forEach((p) => p.setMap(null));
+      polylinesRef.current.forEach((p) => {
+        try {
+          p.setMap(null);
+        } catch {
+          // Ignore cleanup errors if Google Maps unloaded
+        }
+      });
       polylinesRef.current = [];
     };
   }, [map, routesLib, origin.lat, origin.lng, destination.lat, destination.lng, travelMode, onRouteComputed, onRouteState]);
@@ -819,7 +852,7 @@ const MapsInner: React.FC<MapsInnerProps> = ({
     []
   );
 
-  if (!isLoaded && status !== APILoadingStatus.LOADING) {
+  if (!isLoaded || status !== APILoadingStatus.LOADED) {
     return null;
   }
 
@@ -966,6 +999,32 @@ const MapsInner: React.FC<MapsInnerProps> = ({
   );
 };
 
+interface MapsErrorBoundaryProps {
+  children: ReactNode;
+  fallback: ReactNode;
+  onError: () => void;
+}
+
+class MapsErrorBoundary extends Component<MapsErrorBoundaryProps, { hasError: boolean }> {
+  state = { hasError: false };
+
+  static getDerivedStateFromError(): { hasError: boolean } {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.warn('Google Maps renderer fell back to offline ridge map:', error.message, info);
+    this.props.onError();
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return this.props.fallback;
+    }
+    return this.props.children;
+  }
+}
+
 interface TreasureMapProps {
   quotaExceeded?: boolean;
 }
@@ -995,7 +1054,13 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
   });
   const [stepsExpanded, setStepsExpanded] = useState(false);
   const [placeDetailsById, setPlaceDetailsById] = useState<Record<string, PlaceEnrichment | null>>({});
-  const [useFallbackMap, setUseFallbackMap] = useState(!MAPS_API_KEY || quotaExceeded);
+  const [useFallbackMap, setUseFallbackMap] = useState(
+    () =>
+      !MAPS_API_KEY ||
+      quotaExceeded ||
+      (typeof window !== 'undefined' && Boolean(window.__gmpFallbackReason))
+  );
+  const [mapRetryNonce, setMapRetryNonce] = useState(0);
   const [locationConsentGiven, setLocationConsentGiven] = useState(false);
   const [remoteToolsOpen, setRemoteToolsOpen] = useState(false);
   const [explorePanelOpen, setExplorePanelOpen] = useState(false);
@@ -1009,7 +1074,10 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
   const [searchedPin, setSearchedPin] = useState<NearbyPlacePin | null>(null);
   const [cameraCommand, setCameraCommand] = useState<CameraCommand | null>(null);
 
-  const safeLocations = locations.length > 0 ? locations : DARJEELING_LOCATIONS;
+  const safeLocations = useMemo(
+    () => (locations.length > 0 ? locations : DARJEELING_LOCATIONS),
+    [locations]
+  );
   const selectedLocation = useMemo(
     () => safeLocations.find((l) => l.id === selectedLocationId) || safeLocations[0],
     [safeLocations, selectedLocationId]
@@ -1029,8 +1097,20 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
   const selectedPlaceInfo = isSelectedUnlocked ? placeDetailsById[selectedLocation.id] || null : null;
 
   useEffect(() => {
-    if (quotaExceeded) setUseFallbackMap(true);
+    if (quotaExceeded || (typeof window !== 'undefined' && window.__gmpFallbackReason)) {
+      setUseFallbackMap(true);
+    }
   }, [quotaExceeded]);
+
+  useEffect(() => {
+    const onMapFallback = () => setUseFallbackMap(true);
+    window.addEventListener('gmp-map-fallback', onMapFallback);
+    window.addEventListener('gmp-quota-exceeded', onMapFallback);
+    return () => {
+      window.removeEventListener('gmp-map-fallback', onMapFallback);
+      window.removeEventListener('gmp-quota-exceeded', onMapFallback);
+    };
+  }, []);
 
   useEffect(() => {
     if (!locationConsentGiven || typeof navigator === 'undefined' || !navigator.geolocation) return;
@@ -1094,6 +1174,9 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
   }, []);
 
   const handleFallbackRequested = useCallback(() => {
+    if (typeof window !== 'undefined' && !window.__gmpFallbackReason) {
+      window.__gmpFallbackReason = 'error';
+    }
     setUseFallbackMap(true);
   }, []);
 
@@ -1117,6 +1200,131 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
   );
   const targetSvgX = ((selectedLocation.coords.lng - 88.228) / (88.29 - 88.228)) * 700 + 50;
   const targetSvgY = (1 - (selectedLocation.coords.lat - 26.99) / (27.055 - 26.99)) * 340 + 35;
+
+  const offlineRidgeMap = (
+    /* Interactive Topographic Offline Ridge Map when offline, auth-blocked, or quota-capped */
+    <div className="relative w-full h-full bg-gradient-to-br from-[#102E2A] via-[#0B1819] to-[#030712] p-5 flex flex-col justify-between">
+      <div className="flex items-center justify-between text-xs text-[#F5F1E8]/75">
+        <span>Topographic Offline Ridge Map · Darjeeling (26.99°N – 27.05°N)</span>
+        {MAPS_API_KEY && (
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== 'undefined') {
+                window.__gmpFallbackReason = undefined;
+              }
+              setMapRetryNonce((n) => n + 1);
+              setUseFallbackMap(false);
+            }}
+            className="underline text-[#FFB800]"
+          >
+            Retry Google Maps
+          </button>
+        )}
+      </div>
+
+      <svg
+        viewBox="0 0 800 420"
+        className="w-full h-[330px]"
+        role="img"
+        aria-label="Interactive Darjeeling checkpoint map"
+      >
+        <path
+          d="M40 340 Q220 270 380 230 T750 100"
+          fill="none"
+          stroke="#FFB800"
+          strokeOpacity="0.28"
+          strokeWidth="3"
+          strokeDasharray="8 6"
+        />
+
+        {showRoute && (
+          <line
+            x1={explorerSvgX}
+            y1={explorerSvgY}
+            x2={targetSvgX}
+            y2={targetSvgY}
+            stroke="#FFB800"
+            strokeWidth="2.5"
+            strokeDasharray="6 4"
+          />
+        )}
+
+        <circle
+          cx={targetSvgX}
+          cy={targetSvgY}
+          r="26"
+          fill={isSelectedUnlocked ? '#10B981' : '#FFB800'}
+          fillOpacity="0.14"
+          stroke={isSelectedUnlocked ? '#10B981' : '#FFB800'}
+          strokeOpacity="0.55"
+          strokeDasharray="4 3"
+        />
+
+        {safeLocations.map((loc) => {
+          const x = ((loc.coords.lng - 88.228) / (88.29 - 88.228)) * 700 + 50;
+          const y = (1 - (loc.coords.lat - 26.99) / (27.055 - 26.99)) * 340 + 35;
+          const isSelected = loc.id === selectedLocation.id;
+          const isUnlocked = unlockedIds.has(loc.id);
+          return (
+            <g
+              key={loc.id}
+              transform={`translate(${x}, ${y})`}
+              onClick={() => selectLocation(loc.id)}
+              className="cursor-pointer"
+            >
+              <circle
+                r={isSelected ? 16 : 11}
+                fill={isSelected ? '#FFB800' : isUnlocked ? '#10B981' : '#102E2A'}
+                stroke="#F5F1E8"
+                strokeWidth="2"
+              />
+              <text
+                y="4"
+                textAnchor="middle"
+                fontSize="10"
+                fontWeight="700"
+                fill={isSelected || isUnlocked ? '#030712' : '#F5F1E8'}
+              >
+                {loc.order}
+              </text>
+              <text
+                y="26"
+                textAnchor="middle"
+                fontSize="10"
+                fill="#F5F1E8"
+                opacity="0.9"
+              >
+                {isUnlocked
+                  ? loc.name.split(' ').slice(0, 2).join(' ')
+                  : `Mystery #${loc.order}`}
+              </text>
+            </g>
+          );
+        })}
+
+        {/* Explorer Position Indicator */}
+        <g transform={`translate(${explorerSvgX}, ${explorerSvgY})`}>
+          <circle r="10" fill="#8B5CF6" stroke="#F5F1E8" strokeWidth="2" />
+          <text y="-14" textAnchor="middle" fontSize="9" fontWeight="700" fill="#C4B5FD">
+            You
+          </text>
+        </g>
+      </svg>
+
+      <div className="flex items-center justify-between text-xs text-[#F5F1E8]/80">
+        <span>Click any numbered checkpoint pin to focus its riddle and geofence zone.</span>
+        <a
+          href={googleMapsDirectionsUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-[#FFB800] underline font-medium"
+        >
+          Open Directions
+        </a>
+      </div>
+    </div>
+  );
 
   return (
     <div className="rounded-xl border border-[#102E2A]/20 dark:border-white/10 bg-white dark:bg-[#0B1416] overflow-hidden">
@@ -1437,154 +1645,46 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
 
       {/* Explicit sized Map Viewport */}
       <div className="relative w-full h-[440px] lg:h-[520px] bg-[#0B1416]">
-        {!useFallbackMap && MAPS_API_KEY ? (
-          <APIProvider
-            apiKey={MAPS_API_KEY}
-            libraries={['marker', 'routes', 'places']}
-            language="en"
-            region="IN"
-          >
-            <MapsInner
-              locations={safeLocations}
-              selectedLocation={selectedLocation}
-              unlockedIds={unlockedIds}
-              effectiveCoords={effectiveCoords}
-              showRoute={showRoute}
-              travelMode={travelMode}
-              mapType={mapType}
-              cameraCommand={cameraCommand}
-              nearbyCategory={nearbyCategory}
-              searchQuery={searchQuery}
-              nearbyPins={nearbyPins}
-              searchedPin={searchedPin}
-              onSelectLocation={selectLocation}
-              onRouteState={setRouteState}
-              onRouteComputed={setRouteSummary}
-              onPlaceLoaded={handlePlaceLoaded}
-              onSuggestionsChanged={setSearchSuggestions}
-              onNearbyPinsLoaded={handleNearbyLoaded}
-              onSearchPinSelected={handleSearchPinSelected}
-              onFallbackRequested={handleFallbackRequested}
-            />
-          </APIProvider>
-        ) : (
-          /* Interactive Topographic Offline Ridge Map when offline or quota-capped */
-          <div className="relative w-full h-full bg-gradient-to-br from-[#102E2A] via-[#0B1819] to-[#030712] p-5 flex flex-col justify-between">
-            <div className="flex items-center justify-between text-xs text-[#F5F1E8]/75">
-              <span>Topographic Offline Ridge Map · Darjeeling (26.99°N – 27.05°N)</span>
-              {MAPS_API_KEY && (
-                <button
-                  type="button"
-                  onClick={() => setUseFallbackMap(false)}
-                  className="underline text-[#FFB800]"
-                >
-                  Retry Google Maps
-                </button>
-              )}
-            </div>
-
-            <svg
-              viewBox="0 0 800 420"
-              className="w-full h-[330px]"
-              role="img"
-              aria-label="Interactive Darjeeling checkpoint map"
+        <MapsErrorBoundary
+          key={mapRetryNonce}
+          fallback={offlineRidgeMap}
+          onError={handleFallbackRequested}
+        >
+          {!useFallbackMap && MAPS_API_KEY ? (
+            <APIProvider
+              apiKey={MAPS_API_KEY}
+              libraries={['marker', 'routes', 'places']}
+              language="en"
+              region="IN"
+              onError={handleFallbackRequested}
             >
-              <path
-                d="M40 340 Q220 270 380 230 T750 100"
-                fill="none"
-                stroke="#FFB800"
-                strokeOpacity="0.28"
-                strokeWidth="3"
-                strokeDasharray="8 6"
+              <MapsInner
+                locations={safeLocations}
+                selectedLocation={selectedLocation}
+                unlockedIds={unlockedIds}
+                effectiveCoords={effectiveCoords}
+                showRoute={showRoute}
+                travelMode={travelMode}
+                mapType={mapType}
+                cameraCommand={cameraCommand}
+                nearbyCategory={nearbyCategory}
+                searchQuery={searchQuery}
+                nearbyPins={nearbyPins}
+                searchedPin={searchedPin}
+                onSelectLocation={selectLocation}
+                onRouteState={setRouteState}
+                onRouteComputed={setRouteSummary}
+                onPlaceLoaded={handlePlaceLoaded}
+                onSuggestionsChanged={setSearchSuggestions}
+                onNearbyPinsLoaded={handleNearbyLoaded}
+                onSearchPinSelected={handleSearchPinSelected}
+                onFallbackRequested={handleFallbackRequested}
               />
-
-              {showRoute && (
-                <line
-                  x1={explorerSvgX}
-                  y1={explorerSvgY}
-                  x2={targetSvgX}
-                  y2={targetSvgY}
-                  stroke="#FFB800"
-                  strokeWidth="2.5"
-                  strokeDasharray="6 4"
-                />
-              )}
-
-              <circle
-                cx={targetSvgX}
-                cy={targetSvgY}
-                r="26"
-                fill={isSelectedUnlocked ? '#10B981' : '#FFB800'}
-                fillOpacity="0.14"
-                stroke={isSelectedUnlocked ? '#10B981' : '#FFB800'}
-                strokeOpacity="0.55"
-                strokeDasharray="4 3"
-              />
-
-              {locations.map((loc) => {
-                const x = ((loc.coords.lng - 88.228) / (88.29 - 88.228)) * 700 + 50;
-                const y = (1 - (loc.coords.lat - 26.99) / (27.055 - 26.99)) * 340 + 35;
-                const isSelected = loc.id === selectedLocation.id;
-                const isUnlocked = unlockedIds.has(loc.id);
-                return (
-                  <g
-                    key={loc.id}
-                    transform={`translate(${x}, ${y})`}
-                    onClick={() => selectLocation(loc.id)}
-                    className="cursor-pointer"
-                  >
-                    <circle
-                      r={isSelected ? 16 : 11}
-                      fill={isSelected ? '#FFB800' : isUnlocked ? '#10B981' : '#102E2A'}
-                      stroke="#F5F1E8"
-                      strokeWidth="2"
-                    />
-                    <text
-                      y="4"
-                      textAnchor="middle"
-                      fontSize="10"
-                      fontWeight="700"
-                      fill={isSelected || isUnlocked ? '#030712' : '#F5F1E8'}
-                    >
-                      {loc.order}
-                    </text>
-                    <text
-                      y="26"
-                      textAnchor="middle"
-                      fontSize="10"
-                      fill="#F5F1E8"
-                      opacity="0.9"
-                    >
-                      {isUnlocked
-                        ? loc.name.split(' ').slice(0, 2).join(' ')
-                        : `Mystery #${loc.order}`}
-                    </text>
-                  </g>
-                );
-              })}
-
-              {/* Explorer Position Indicator */}
-              <g transform={`translate(${explorerSvgX}, ${explorerSvgY})`}>
-                <circle r="10" fill="#8B5CF6" stroke="#F5F1E8" strokeWidth="2" />
-                <text y="-14" textAnchor="middle" fontSize="9" fontWeight="700" fill="#C4B5FD">
-                  You
-                </text>
-              </g>
-            </svg>
-
-            <div className="flex items-center justify-between text-xs text-[#F5F1E8]/80">
-              <span>Click any numbered checkpoint pin to focus its riddle and geofence zone.</span>
-              <a
-                href={googleMapsDirectionsUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[#FFB800] underline font-medium"
-              >
-                Open Directions
-              </a>
-            </div>
-          </div>
-        )}
+            </APIProvider>
+          ) : (
+            offlineRidgeMap
+          )}
+        </MapsErrorBoundary>
       </div>
 
       {/* Route Status / Expandable Turn-by-Turn Steps */}

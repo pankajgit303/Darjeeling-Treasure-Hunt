@@ -3,16 +3,17 @@ import express from 'express';
 import fs from 'fs';
 import http from 'http';
 import path from 'path';
-import { createServer as createViteServer } from 'vite';
-import { createApiApp } from './server/apiApp';
+import { createApiApp } from './server/apiApp.js';
 
 const PORT = Number(process.env.PORT) || 3000;
+export const app = createApiApp();
+export default app;
 
 async function startServer() {
-  const app = createApiApp();
   const httpServer = http.createServer(app);
 
   if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const hmrEnabled = process.env.ENABLE_HMR === 'true' && process.env.DISABLE_HMR !== 'true';
     const vite = await createViteServer({
       server: {
@@ -113,4 +114,6 @@ if (globalThis.customElements && !globalThis.customElements.get("vite-error-over
   });
 }
 
-startServer();
+if (!process.env.VERCEL && process.env.NODE_ENV !== 'test') {
+  void startServer();
+}

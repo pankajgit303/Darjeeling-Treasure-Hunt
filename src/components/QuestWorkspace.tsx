@@ -27,7 +27,7 @@ export const QuestWorkspace: React.FC<QuestWorkspaceProps> = ({
     <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 pb-24 space-y-6">
       {/* Horizontal Checkpoint Selector Strip */}
       <div className="flex items-center gap-2 overflow-x-auto pb-2" role="region" aria-label="Darjeeling Checkpoints">
-        {locations.map((loc) => {
+        {safeLocations.map((loc) => {
           const isSelected = loc.id === selectedLocation.id;
           const isUnlocked = unlockedIds.has(loc.id);
           return (

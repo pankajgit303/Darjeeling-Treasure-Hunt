@@ -77,7 +77,9 @@ export default function App() {
     hydrateWorldData,
   } = useQuestStore();
 
-  const [quotaExceeded, setQuotaExceeded] = useState(false);
+  const [quotaExceeded, setQuotaExceeded] = useState(
+    () => typeof window !== 'undefined' && window.__gmpFallbackReason === 'quota'
+  );
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerMode, setScannerMode] = useState<'photo' | 'qr'>('photo');
 

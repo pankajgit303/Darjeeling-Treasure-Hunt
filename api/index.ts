@@ -1,7 +1,13 @@
 import type { IncomingMessage, ServerResponse } from 'http';
-import { createApiApp } from '../server/apiApp';
+import { createApiApp } from '../server/apiApp.js';
 
-const app = createApiApp();
+let cachedApp: ReturnType<typeof createApiApp> | null = null;
+function getApp() {
+  if (!cachedApp) {
+    cachedApp = createApiApp();
+  }
+  return cachedApp;
+}
 
 type VercelRequest = IncomingMessage & {
   url?: string;
@@ -38,6 +44,7 @@ export default function handler(req: VercelRequest, res: ServerResponse) {
   }
 
   try {
+    const app = getApp();
     return app(
       req as unknown as Parameters<typeof app>[0],
       res as unknown as Parameters<typeof app>[1]
