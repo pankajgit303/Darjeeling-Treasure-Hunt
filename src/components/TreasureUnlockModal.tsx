@@ -1,9 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Award, CheckCircle2, Sparkles, X } from 'lucide-react';
+import { getLocalizedHistorySummary } from '../i18n/locationTranslations';
+import { useTranslation } from '../i18n/useTranslation';
 import { useQuestStore } from '../store/questStore';
 import { TreasureChest3D } from './three/TreasureChest3D';
 
 export const TreasureUnlockModal: React.FC = () => {
+  const { language, t } = useTranslation();
   const { lastTreasureUnlock, dismissTreasureModal, setActiveView } = useQuestStore();
   const [chestOpened, setChestOpened] = useState(false);
 
@@ -18,6 +21,14 @@ export const TreasureUnlockModal: React.FC = () => {
 
   if (!lastTreasureUnlock) return null;
 
+  const localizedSummary =
+    language !== 'en' &&
+    (!lastTreasureUnlock.historyExplanation ||
+      lastTreasureUnlock.historyExplanation === lastTreasureUnlock.location.historySummary)
+      ? getLocalizedHistorySummary(lastTreasureUnlock.location, language)
+      : lastTreasureUnlock.historyExplanation ||
+        getLocalizedHistorySummary(lastTreasureUnlock.location, language);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-4"
@@ -29,12 +40,12 @@ export const TreasureUnlockModal: React.FC = () => {
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-[#FFB800] text-xs font-semibold uppercase tracking-wider min-w-0">
             <Sparkles className="w-4 h-4 shrink-0" />
-            <span className="truncate">Digital Treasure Unlocked</span>
+            <span className="truncate">{t('treasure.unlockedEyebrow')}</span>
           </div>
           <button
             type="button"
             onClick={dismissTreasureModal}
-            aria-label="Close treasure modal"
+            aria-label={t('common.close')}
             className="p-1.5 rounded-lg hover:bg-white/10 shrink-0"
           >
             <X className="w-5 h-5" />
@@ -51,16 +62,19 @@ export const TreasureUnlockModal: React.FC = () => {
             {lastTreasureUnlock.location.name}
           </h2>
           <p className="font-mono-tabular text-xs sm:text-sm font-semibold text-[#10B981]">
-            +{lastTreasureUnlock.xpAwarded} Credits · Stamp {lastTreasureUnlock.stampCode}
+            {t('treasure.creditsStamp', {
+              xp: lastTreasureUnlock.xpAwarded,
+              code: lastTreasureUnlock.stampCode,
+            })}
           </p>
         </div>
 
         <div className="mt-4 p-3.5 sm:p-4 rounded-xl bg-[#102E2A]/60 border border-white/10 text-xs sm:text-sm text-[#F5F1E8]/90 leading-relaxed">
           <p className="font-semibold text-[#FFB800] mb-1 flex items-center gap-1.5">
             <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0" />
-            Verified Heritage Story
+            {t('treasure.verifiedStory')}
           </p>
-          <p>{lastTreasureUnlock.historyExplanation}</p>
+          <p>{localizedSummary}</p>
         </div>
 
         <div className="mt-4 sm:mt-5 flex flex-col sm:flex-row gap-2.5">
@@ -73,14 +87,14 @@ export const TreasureUnlockModal: React.FC = () => {
             className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[#FFB800] text-[#030712] font-bold text-sm hover:bg-[#e5a600]"
           >
             <Award className="w-4 h-4" />
-            View Badges &amp; Passport
+            {t('treasure.viewPassport')}
           </button>
           <button
             type="button"
             onClick={dismissTreasureModal}
             className="flex-1 py-2.5 px-4 rounded-lg border border-white/20 text-sm font-semibold hover:bg-white/10"
           >
-            Continue Expedition
+            {t('treasure.continue')}
           </button>
         </div>
       </div>

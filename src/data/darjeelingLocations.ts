@@ -694,14 +694,6 @@ export const ACHIEVEMENT_BADGES: AchievementBadge[] = [
 
 export const INITIAL_DAILY_CHALLENGES: DailyChallenge[] = [
   {
-    id: 'daily-ai-riddle',
-    title: 'Decode a Fresh AI Mystery',
-    description: 'Generate and solve a dynamic Gemini mystery clue at any Darjeeling landmark.',
-    xpReward: 75,
-    targetType: 'riddle',
-    completed: false,
-  },
-  {
     id: 'daily-scanner',
     title: 'Verify Destination Within 100m',
     description: 'Arrive within 100 metres of an unlocked landmark and verify via Gemini photo scan.',

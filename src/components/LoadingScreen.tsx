@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Compass, SkipForward, TrainFront } from 'lucide-react';
 import { motion } from 'motion/react';
+import { useTranslation } from '../i18n/useTranslation';
 
 interface LoadingScreenProps {
   onComplete: () => void;
@@ -8,6 +9,7 @@ interface LoadingScreenProps {
 
 export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
   const [progress, setProgress] = useState(0);
+  const { t } = useTranslation();
 
   useEffect(() => {
     const prefersReduced =
@@ -93,7 +95,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
       <header className="relative z-10 flex items-center justify-between gap-2 px-4 py-4 sm:px-10 sm:py-5">
         <div className="flex items-center gap-2 min-w-0 text-xs sm:text-sm font-semibold tracking-wide text-[#F5F1E8]/85">
           <Compass className="w-4 h-4 sm:w-5 sm:h-5 text-[#FFB800] animate-spin shrink-0" style={{ animationDuration: '9s' }} />
-          <span className="truncate">CLOUDSPIRE · DARJEELING EXPEDITION</span>
+          <span className="truncate">{t('loading.header')}</span>
         </div>
 
         <button
@@ -102,7 +104,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/20 text-xs font-semibold text-[#F5F1E8] hover:bg-white/10 transition-colors whitespace-nowrap shrink-0"
         >
           <SkipForward className="w-3.5 h-3.5 text-[#FFB800]" />
-          Skip Intro
+          {t('loading.skipIntro')}
         </button>
       </header>
 
@@ -113,10 +115,10 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
         </div>
 
         <h1 className="font-display text-2xl sm:text-5xl font-bold tracking-tight text-[#F5F1E8]">
-          CLOUDSPIRE – DARJEELING
+          {t('brand.full')}
         </h1>
         <p className="mt-2 font-adventure text-xs sm:text-base tracking-[0.18em] sm:tracking-[0.22em] uppercase text-[#FFB800]">
-          Discover · Decode · Explore
+          {t('loading.tagline')}
         </p>
 
         {/* Animated Toy Train Moving Along Narrow-Gauge Track */}
@@ -130,7 +132,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
             <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#102E2A] border border-[#FFB800]/50 shadow-lg">
               <TrainFront className="w-5 h-5 text-[#FFB800]" />
               <span className="text-xs font-semibold text-[#F5F1E8] whitespace-nowrap">
-                DHR Toy Train #777
+                {t('loading.toyTrain')}
               </span>
             </div>
           </motion.div>
@@ -140,7 +142,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
       {/* Bottom Progress Bar */}
       <div className="relative z-10 w-full max-w-xl mx-auto px-4 sm:px-6 pb-8 sm:pb-10">
         <div className="flex items-center justify-between gap-2 text-xs font-mono-tabular text-[#F5F1E8]/80 mb-2">
-          <span className="truncate">Preparing 20 Heritage Trails &amp; AI Mysteries</span>
+          <span className="truncate">{t('loading.preparing')}</span>
           <span className="text-[#FFB800] font-semibold shrink-0">{progress}%</span>
         </div>
         <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">

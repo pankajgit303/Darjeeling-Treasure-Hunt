@@ -8,11 +8,12 @@ import {
   normalizeDifficulty,
   scoreAnswerMatch,
 } from '../src/utils/questLogic.js';
-import { getDifficultyLabel } from './riddleAnswers.js';
+import { getDifficultyLabel, SERVER_LOCATION_ANSWERS } from './riddleAnswers.js';
 import {
   generateContentWithRetry,
   parseGeminiApiError,
   PRIMARY_GEMINI_MODEL,
+  safeParseGeminiJson,
 } from './geminiHelper.js';
 import {
   DarjeelingConditions,
@@ -40,21 +41,82 @@ function sendGeminiError(res: Response, err: unknown) {
   });
 }
 
-export function getGeminiClient(): GoogleGenAI | null {
-  const apiKey =
-    process.env.GEMINI_API_KEY?.trim() ||
-    process.env.GOOGLE_API_KEY?.trim();
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    return null;
+export function getConfiguredGeminiKeys(): string[] {
+  const candidates = [
+    process.env.GEMINI_API_KEY,
+    ...(process.env.GEMINI_API_KEYS ? process.env.GEMINI_API_KEYS.split(',') : []),
+    process.env.GEMINI_API_KEY_2,
+    process.env.GEMINI_API_KEY_BACKUP,
+    process.env.GOOGLE_API_KEY,
+    process.env.API_KEY,
+  ];
+  const seen = new Set<string>();
+  const keys: string[] = [];
+  for (const raw of candidates) {
+    const clean = (raw || '').trim();
+    if (!clean || clean === 'MY_GEMINI_API_KEY' || seen.has(clean)) continue;
+    seen.add(clean);
+    keys.push(clean);
   }
+  return keys;
+}
+
+export function getGeminiClient(): GoogleGenAI | null {
+  const [primaryKey] = getConfiguredGeminiKeys();
+  if (!primaryKey) return null;
   return new GoogleGenAI({
-    apiKey,
+    apiKey: primaryKey,
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
       },
     },
   });
+}
+
+export async function generateWithConfiguredKeys(
+  params: Parameters<typeof generateContentWithRetry>[1],
+  options?: {
+    createClient?: (apiKey: string) => Pick<GoogleGenAI, 'models'>;
+    retryOptions?: Parameters<typeof generateContentWithRetry>[2];
+  }
+) {
+  const keys = getConfiguredGeminiKeys();
+  if (keys.length === 0) {
+    throw new Error('GEMINI_NOT_CONFIGURED');
+  }
+  const createClient =
+    options?.createClient ??
+    ((apiKey: string) =>
+      new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      }));
+
+  let lastError: unknown;
+  for (let i = 0; i < keys.length; i++) {
+    const client = createClient(keys[i]);
+    try {
+      return await generateContentWithRetry(client, params, options?.retryOptions);
+    } catch (err) {
+      lastError = err;
+      const parsed = parseGeminiApiError(err);
+      const canFailoverKey =
+        i < keys.length - 1 &&
+        (parsed.retryable ||
+          parsed.code === 'GEMINI_AUTH_ERROR' ||
+          parsed.code === 'RATE_LIMITED' ||
+          parsed.code === 'MODEL_UNAVAILABLE');
+      if (!canFailoverKey) {
+        throw err;
+      }
+    }
+  }
+  throw lastError;
 }
 
 // Simple sliding-window rate limiter per IP for /api/*
@@ -159,20 +221,33 @@ async function fetchLiveDarjeelingConditions(
 }
 
 export function parseCheckpointQrPayload(raw: unknown): { token: string; locationId?: string } {
-  const text = typeof raw === 'string' ? raw.trim() : '';
+  const text = typeof raw === 'string'
+    ? raw.replace(/[\u200B-\u200D\uFEFF]/g, '').trim()
+    : '';
   if (!text) return { token: '' };
 
-  if (text.startsWith('{')) {
+  if (text.startsWith('{') || (text.startsWith('"') && text.endsWith('"'))) {
     try {
-      const parsed = JSON.parse(text) as Record<string, unknown>;
-      const token = [parsed.qrToken, parsed.qrSecretToken, parsed.token].find(
-        (v): v is string => typeof v === 'string' && v.trim().length > 0
-      );
-      const locationId =
-        typeof parsed.locationId === 'string' && parsed.locationId.trim()
-          ? parsed.locationId.trim()
-          : undefined;
-      return { token: (token || '').trim().toUpperCase(), locationId };
+      let parsed: unknown = JSON.parse(text);
+      if (typeof parsed === 'string') {
+        const inner = parsed.trim();
+        if (inner.startsWith('{')) {
+          parsed = JSON.parse(inner);
+        } else if (inner) {
+          return { token: inner.toUpperCase() };
+        }
+      }
+      if (parsed && typeof parsed === 'object') {
+        const record = parsed as Record<string, unknown>;
+        const token = [record.qrToken, record.qrSecretToken, record.token].find(
+          (v): v is string => typeof v === 'string' && v.trim().length > 0
+        );
+        const locationId =
+          typeof record.locationId === 'string' && record.locationId.trim()
+            ? record.locationId.trim()
+            : undefined;
+        return { token: (token || '').trim().toUpperCase(), locationId };
+      }
     } catch {
       // Not valid JSON — fall through and treat as plain text
     }
@@ -181,7 +256,11 @@ export function parseCheckpointQrPayload(raw: unknown): { token: string; locatio
   if (/^https?:\/\//i.test(text)) {
     try {
       const url = new URL(text);
-      const token = url.searchParams.get('qr') || url.searchParams.get('token') || url.searchParams.get('qrToken');
+      const token =
+        url.searchParams.get('qr') ||
+        url.searchParams.get('token') ||
+        url.searchParams.get('qrToken') ||
+        url.searchParams.get('qrSecretToken');
       const locationId = url.searchParams.get('locationId') || undefined;
       if (token) return { token: token.trim().toUpperCase(), locationId };
     } catch {
@@ -314,11 +393,11 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      const ai = getGeminiClient();
-      if (!ai) {
+      if (getConfiguredGeminiKeys().length === 0) {
         res.status(503).json({
           error: 'GEMINI_API_KEY is not configured in Settings > Secrets. Add it to auto-draft mysteries with AI.',
           code: 'GEMINI_NOT_CONFIGURED',
+          retryable: false,
         });
         return;
       }
@@ -336,7 +415,7 @@ export function createApiApp(): express.Express {
         .filter(Boolean)
         .join('\n');
 
-      const response = await generateContentWithRetry(ai, {
+      const response = await generateWithConfiguredKeys({
         model: MODEL_TEXT,
         contents: promptText,
         config: {
@@ -368,18 +447,18 @@ export function createApiApp(): express.Express {
         },
       });
 
-      const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+      const parsed = safeParseGeminiJson<{
         easyRiddle?: string;
         hardRiddle?: string;
         extremeRiddle?: string;
         hints?: string[];
         historySummary?: string;
         culturalHighlight?: string;
-      };
+      }>(response.text);
 
-      if (!parsed.hardRiddle && !parsed.easyRiddle) {
+      if (!parsed || (!parsed.hardRiddle && !parsed.easyRiddle)) {
         res.status(502).json({
-          error: 'Gemini returned an incomplete mystery draft.',
+          error: 'Gemini returned an incomplete mystery draft. Please retry.',
           code: 'EMPTY_RESPONSE',
           retryable: true,
         });
@@ -416,6 +495,17 @@ export function createApiApp(): express.Express {
     }
     const leaderboard = worldStore.upsertLeaderboardEntry(entry).slice(0, 10);
     res.json({ leaderboard });
+  });
+
+  // Reset all persisted users, rankings, teams, claimed checkpoints & logs
+  app.post('/api/admin/reset-users', (_req, res) => {
+    const summary = worldStore.resetAllUsers();
+    res.json({
+      ok: true,
+      ...summary,
+      leaderboard: [],
+      logs: [],
+    });
   });
 
   // Real Squad / Team Creation & Join by Invite Code
@@ -477,11 +567,11 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      const ai = getGeminiClient();
-      if (!ai) {
+      if (getConfiguredGeminiKeys().length === 0) {
         res.status(503).json({
-          error: 'GEMINI_API_KEY is not configured in Secrets. Add it to generate fresh AI clues.',
+          error: 'GEMINI_API_KEY is not configured in Settings > Secrets. Add it to generate fresh AI clues.',
           code: 'GEMINI_NOT_CONFIGURED',
+          retryable: false,
         });
         return;
       }
@@ -497,7 +587,7 @@ export function createApiApp(): express.Express {
         `3. Also provide 3 progressive hints (from subtle to clear) in ${langName}.`,
       ].join('\n');
 
-      const response = await generateContentWithRetry(ai, {
+      const response = await generateWithConfiguredKeys({
         model: MODEL_TEXT,
         contents: promptText,
         config: {
@@ -519,12 +609,12 @@ export function createApiApp(): express.Express {
         },
       });
 
-      const parsed = JSON.parse((response.text ?? '{}').trim()) as {
+      const parsed = safeParseGeminiJson<{
         riddle?: string;
         hints?: string[];
-      };
+      }>(response.text);
 
-      if (!parsed.riddle) {
+      if (!parsed?.riddle) {
         res.status(502).json({ error: 'Gemini returned an empty riddle payload.', code: 'EMPTY_RESPONSE', retryable: true });
         return;
       }
@@ -556,23 +646,33 @@ export function createApiApp(): express.Express {
         res.status(400).json({ error: 'Invalid locationId.' });
         return;
       }
-      const ai = getGeminiClient();
-      if (!ai) {
+      if (getConfiguredGeminiKeys().length === 0) {
         res.status(503).json({
-          error: 'GEMINI_API_KEY is not configured in Secrets.',
+          error: 'GEMINI_API_KEY is not configured in Settings > Secrets.',
           code: 'GEMINI_NOT_CONFIGURED',
+          retryable: false,
         });
         return;
       }
 
       const langName = LANGUAGE_LABELS[language] || 'English';
-      const response = await generateContentWithRetry(ai, {
+      const response = await generateWithConfiguredKeys({
         model: MODEL_TEXT,
         contents: `Target landmark: ${target.canonicalName}. Facts: ${target.verifiedFacts}. Current riddle: ${currentRiddle}. Give a single concise progressive hint (level ${hintLevel} of 3) in ${langName} without directly naming "${target.canonicalName}".`,
       });
 
+      const hintText = (response.text ?? '').trim();
+      if (!hintText) {
+        res.status(502).json({
+          error: 'Gemini returned an empty hint.',
+          code: 'EMPTY_RESPONSE',
+          retryable: true,
+        });
+        return;
+      }
+
       res.json({
-        hint: (response.text ?? '').trim(),
+        hint: hintText,
         hintLevel,
       });
     } catch (err) {
@@ -587,6 +687,7 @@ export function createApiApp(): express.Express {
         locationId,
         answer,
         difficulty = 'Hard',
+        language = 'en',
         hintsUsed = 0,
         streakDays = 1,
         playerCoords,
@@ -597,6 +698,7 @@ export function createApiApp(): express.Express {
         locationId?: string;
         answer?: string;
         difficulty?: DifficultyLevel | string;
+        language?: LanguageCode;
         hintsUsed?: number;
         streakDays?: number;
         playerCoords?: Coordinates | null;
@@ -605,6 +707,7 @@ export function createApiApp(): express.Express {
         username?: string;
       };
       const normalizedDifficulty = normalizeDifficulty(difficulty);
+      const langName = LANGUAGE_LABELS[language] || 'English';
 
       const target = locationId ? worldStore.getLocationTarget(locationId) : undefined;
       if (!target) {
@@ -633,11 +736,10 @@ export function createApiApp(): express.Express {
         : '';
 
       if (!isCorrect) {
-        const ai = getGeminiClient();
-        if (ai) {
-          const evalResponse = await generateContentWithRetry(ai, {
+        if (getConfiguredGeminiKeys().length > 0) {
+          const evalResponse = await generateWithConfiguredKeys({
             model: MODEL_TEXT,
-            contents: `Expected Darjeeling landmark: "${target.canonicalName}" (aliases: ${target.acceptedAliases.join(', ')}). Player submitted answer: "${answer.slice(0, 120)}". Is the player referring to this exact landmark (including minor spelling variations or translations in Bengali/Hindi/Nepali)?`,
+            contents: `Expected Darjeeling landmark: "${target.canonicalName}" (aliases: ${target.acceptedAliases.join(', ')}). Player submitted answer: "${answer.slice(0, 120)}". Is the player referring to this exact landmark (including minor spelling variations or translations in Bengali/Hindi/Nepali)? Write the brief helpful "feedback" message in ${langName} without revealing the landmark name when incorrect.`,
             config: {
               responseMimeType: 'application/json',
               responseSchema: {
@@ -650,13 +752,13 @@ export function createApiApp(): express.Express {
               },
             },
           });
-          const parsed = JSON.parse((evalResponse.text ?? '{}').trim()) as {
+          const parsed = safeParseGeminiJson<{
             correct?: boolean;
             feedback?: string;
-          };
-          isCorrect = Boolean(parsed.correct);
+          }>(evalResponse.text);
+          isCorrect = Boolean(parsed?.correct);
           evaluationFeedback =
-            parsed.feedback ||
+            parsed?.feedback ||
             (isCorrect
               ? `Decoded! Destination unlocked: ${target.canonicalName}.`
               : 'Not quite that landmark yet. Check the clues or consult Cloudspire AI Bot.');
@@ -705,6 +807,13 @@ export function createApiApp(): express.Express {
         }
       }
 
+      const successFeedbackByLang: Record<LanguageCode, string> = {
+        en: `Mystery solved! Map and route to ${target.canonicalName} are now unlocked. Reach within 100 m and complete QR or photo verification to earn +${potentialXp} credits.`,
+        bn: `রহস্য সমাধান হয়েছে! ${target.canonicalName}-এর মানচিত্র ও রুট আনলক হয়েছে। +${potentialXp} ক্রেডিট পেতে ১০০ মিটারের মধ্যে পৌঁছে QR বা ফটো যাচাই সম্পন্ন করুন।`,
+        hi: `पहेली सुलझ गई! ${target.canonicalName} का मानचित्र और मार्ग अनलॉक हो गया है। +${potentialXp} क्रेडिट पाने के लिए 100 मीटर के भीतर पहुँचें और QR या फोटो सत्यापन पूरा करें।`,
+        ne: `रहस्य सुल्झियो! ${target.canonicalName} को नक्सा र मार्ग खुलेको छ। +${potentialXp} क्रेडिट पाउन १०० मिटर भित्र पुगेर QR वा फोटो प्रमाणिकरण पूरा गर्नुहोस्।`,
+      };
+
       res.json({
         correct: true,
         riddleDecoded: true,
@@ -712,7 +821,7 @@ export function createApiApp(): express.Express {
         distanceMeters,
         potentialXp,
         xpAwarded: 0,
-        feedback: `Mystery solved! Map and route to ${target.canonicalName} are now unlocked. Reach within 100 m and verify a destination photo to earn +${potentialXp} credits.`,
+        feedback: successFeedbackByLang[language] || successFeedbackByLang.en,
         suspicious,
         speedKmh,
       });
@@ -721,18 +830,26 @@ export function createApiApp(): express.Express {
     }
   });
 
-  // 4. Server-Side Real-World GPS + QR Verification
+  // 4. Server-Side Real-World GPS + QR Verification (Awards Credits Once When <= 100m)
   app.post('/api/checkpoints/verify-gps', (req, res) => {
     const {
       locationId,
       playerCoords,
       qrToken,
+      difficulty = 'Hard',
+      hintsUsed = 0,
+      streakDays = 1,
       username = 'Explorer',
+      uid = '',
     } = req.body as {
       locationId?: string;
       playerCoords?: Coordinates | null;
       qrToken?: string;
+      difficulty?: DifficultyLevel | string;
+      hintsUsed?: number;
+      streakDays?: number;
       username?: string;
+      uid?: string;
     };
     const target = locationId ? worldStore.getLocationTarget(locationId) : undefined;
     if (!target) {
@@ -753,6 +870,7 @@ export function createApiApp(): express.Express {
 
     // Admin-printed QR codes encode JSON: {"locationId":"...","qrToken":"..."}.
     // Accept that payload, a URL with ?qr=/?token=, or the bare token text.
+    const hasQrSubmission = typeof qrToken === 'string' && qrToken.trim().length > 0;
     const parsedQr = parseCheckpointQrPayload(qrToken);
     if (parsedQr.locationId && parsedQr.locationId !== target.id) {
       res.status(400).json({
@@ -764,7 +882,16 @@ export function createApiApp(): express.Express {
       return;
     }
 
-    if (parsedQr.token && parsedQr.token === String(target.qrSecretToken || '').trim().toUpperCase()) {
+    const acceptedTokens = new Set(
+      [
+        target.qrSecretToken,
+        SERVER_LOCATION_ANSWERS[target.id]?.qrSecretToken,
+      ]
+        .map((t) => String(t || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+
+    if (parsedQr.token && acceptedTokens.has(parsedQr.token)) {
       if (!inGeofence) {
         if (distanceMeters > 2000) {
           worldStore.recordSubmissionLog({
@@ -785,12 +912,71 @@ export function createApiApp(): express.Express {
         return;
       }
 
+      const explicitUsername =
+        typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+      const actorKey =
+        typeof uid === 'string' && uid.trim()
+          ? uid.trim().toLowerCase()
+          : explicitUsername && explicitUsername !== 'explorer'
+            ? explicitUsername
+            : '';
+
+      if (actorKey && worldStore.hasClaimedCheckpoint(actorKey, target.id)) {
+        res.status(409).json({
+          verified: true,
+          method: 'qr',
+          duplicateReward: true,
+          checkpointUnlocked: false,
+          xpAwarded: 0,
+          distanceMeters,
+          error:
+            'Duplicate reward prevented: you have already verified and claimed credits for this mystery.',
+        });
+        return;
+      }
+
+      const normalizedDifficulty = normalizeDifficulty(difficulty);
+      const xpAwarded = computeRewardXp(
+        target.baseXp,
+        normalizedDifficulty,
+        Number(hintsUsed) || 0,
+        Number(streakDays) || 1
+      );
+      if (actorKey) {
+        worldStore.markClaimedCheckpoint(actorKey, target.id);
+      }
+
       res.json({
         verified: true,
         method: 'qr',
+        checkpointUnlocked: true,
         distanceMeters,
+        xpAwarded,
         stampCode: target.stampCode,
         historyExplanation: target.verifiedFacts,
+      });
+      return;
+    }
+
+    if (hasQrSubmission) {
+      const belongsToOtherLocation = worldStore.getLocations().some((loc) => {
+        if (loc.id === target.id) return false;
+        const otherTokens = [
+          loc.qrSecretToken,
+          SERVER_LOCATION_ANSWERS[loc.id]?.qrSecretToken,
+        ]
+          .map((t) => String(t || '').trim().toUpperCase())
+          .filter(Boolean);
+        return Boolean(parsedQr.token && otherTokens.includes(parsedQr.token));
+      });
+
+      res.status(400).json({
+        verified: false,
+        method: 'qr',
+        distanceMeters,
+        error: belongsToOtherLocation
+          ? 'This QR code belongs to a different checkpoint. Find the plaque for your current mystery.'
+          : `Scanned "${parsedQr.token || String(qrToken).trim()}" — not a valid code for this mystery checkpoint.`,
       });
       return;
     }
@@ -800,6 +986,7 @@ export function createApiApp(): express.Express {
       method: 'gps',
       distanceMeters,
       requiredRadiusMeters: effectiveRadiusMeters,
+      xpAwarded: 0,
       stampCode: inGeofence ? target.stampCode : null,
       historyExplanation: inGeofence ? target.verifiedFacts : null,
     });
@@ -813,6 +1000,7 @@ export function createApiApp(): express.Express {
         imageBase64,
         mimeType = 'image/jpeg',
         difficulty = 'Hard',
+        language = 'en',
         hintsUsed = 0,
         streakDays = 1,
         playerCoords,
@@ -823,6 +1011,7 @@ export function createApiApp(): express.Express {
         imageBase64?: string;
         mimeType?: string;
         difficulty?: DifficultyLevel | string;
+        language?: LanguageCode;
         hintsUsed?: number;
         streakDays?: number;
         playerCoords?: Coordinates | null;
@@ -830,6 +1019,7 @@ export function createApiApp(): express.Express {
         uid?: string;
       };
       const normalizedDifficulty = normalizeDifficulty(difficulty);
+      const langName = LANGUAGE_LABELS[language] || 'English';
 
       const target = locationId ? worldStore.getLocationTarget(locationId) : undefined;
       if (!target) {
@@ -837,10 +1027,17 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      const actorKey = (uid || username || '').trim().toLowerCase();
+      const explicitUsername =
+        typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+      const actorKey =
+        typeof uid === 'string' && uid.trim()
+          ? uid.trim().toLowerCase()
+          : explicitUsername && explicitUsername !== 'explorer'
+            ? explicitUsername
+            : '';
       if (actorKey && worldStore.hasClaimedCheckpoint(actorKey, target.id)) {
         res.status(409).json({
-          error: 'Duplicate reward prevented: you have already photo-verified and claimed credits for this mystery.',
+          error: 'Duplicate reward prevented: you have already verified and claimed credits for this mystery.',
           duplicateReward: true,
           checkpointUnlocked: false,
           xpAwarded: 0,
@@ -883,23 +1080,28 @@ export function createApiApp(): express.Express {
       }
 
       const xpAwarded = computeRewardXp(target.baseXp, normalizedDifficulty, hintsUsed, streakDays);
-      const ai = getGeminiClient();
-      if (!ai) {
+      if (getConfiguredGeminiKeys().length === 0) {
         res.status(503).json({
-          error: 'GEMINI_API_KEY is not configured on the server. Photo verification requires Gemini Vision.',
+          error: 'GEMINI_API_KEY is not configured in Settings > Secrets. Photo verification requires Gemini Vision.',
           code: 'GEMINI_NOT_CONFIGURED',
+          retryable: false,
         });
         return;
       }
 
       const cleanBase64 = imageBase64.includes(',') ? imageBase64.split(',')[1] : imageBase64;
-      const response = await generateContentWithRetry(ai, {
+      const safeMimeType = /^image\/(jpeg|jpg|png|webp|gif)$/i.test(mimeType)
+        ? mimeType.toLowerCase() === 'image/jpg'
+          ? 'image/jpeg'
+          : mimeType.toLowerCase()
+        : 'image/jpeg';
+      const response = await generateWithConfiguredKeys({
         model: MODEL_TEXT,
         contents: {
           parts: [
             {
               inlineData: {
-                mimeType,
+                mimeType: safeMimeType,
                 data: cleanBase64,
               },
             },
@@ -909,6 +1111,7 @@ export function createApiApp(): express.Express {
                 `Hidden expected landmark: "${target.canonicalName}".`,
                 `Verified landmark facts: ${target.verifiedFacts}`,
                 `Determine what the image depicts, whether it plausibly matches "${target.canonicalName}" (or authentic scenery/structures at it), and give a confidence score (0-100).`,
+                `Write "detectedLandmark", "historicalSignificance", "culturalInformation", and "feedback" in ${langName}.`,
                 `CRITICAL MYSTERY RULE: If matchesExpected is false (or confidence < 55), you MUST NOT mention, hint at, or reveal "${target.canonicalName}" anywhere in detectedLandmark, historicalSignificance, culturalInformation, or feedback. Leave historicalSignificance and culturalInformation brief and general when unmatched.`,
                 `Only reveal authentic historical and cultural significance of "${target.canonicalName}" when matchesExpected is true.`,
               ].join('\n'),
@@ -939,14 +1142,23 @@ export function createApiApp(): express.Express {
         },
       });
 
-      const analysis = JSON.parse((response.text ?? '{}').trim()) as {
+      const analysis = safeParseGeminiJson<{
         detectedLandmark: string;
         matchesExpected: boolean;
         confidence: number;
         historicalSignificance: string;
         culturalInformation: string;
         feedback: string;
-      };
+      }>(response.text);
+
+      if (!analysis) {
+        res.status(502).json({
+          error: 'Gemini Vision returned an unreadable verification payload. Please retry.',
+          code: 'EMPTY_RESPONSE',
+          retryable: true,
+        });
+        return;
+      }
 
       const checkpointUnlocked = Boolean(gpsOk && analysis.matchesExpected && analysis.confidence >= 55);
       if (checkpointUnlocked && actorKey) {
@@ -970,7 +1182,7 @@ export function createApiApp(): express.Express {
     }
   });
 
-  // 6. Multilingual QuestBot Adventure Assistant (with Live Darjeeling Weather Context)
+  // 6. Multilingual QuestBot Adventure Assistant (with Live Darjeeling Weather & Multi-Turn Context)
   app.post('/api/questbot/chat', async (req, res) => {
     try {
       const {
@@ -979,6 +1191,10 @@ export function createApiApp(): express.Express {
         activeLocationId,
         isUnlocked = false,
         unlockedCount = 0,
+        difficulty = 'Hard',
+        activeRiddlePrompt = '',
+        hintsRevealed = [],
+        playerCoords = null,
         history = [],
       } = req.body as {
         message?: string;
@@ -986,19 +1202,24 @@ export function createApiApp(): express.Express {
         activeLocationId?: string;
         isUnlocked?: boolean;
         unlockedCount?: number;
-        history?: Array<{ role: 'user' | 'assistant'; text: string }>;
+        difficulty?: DifficultyLevel | string;
+        activeRiddlePrompt?: string;
+        hintsRevealed?: string[];
+        playerCoords?: Coordinates | null;
+        history?: Array<{ role: 'user' | 'assistant' | 'model'; text: string }>;
       };
 
-      if (!message || typeof message !== 'string') {
+      const cleanMessage = typeof message === 'string' ? message.trim() : '';
+      if (!cleanMessage) {
         res.status(400).json({ error: 'Message is required.' });
         return;
       }
 
-      const ai = getGeminiClient();
-      if (!ai) {
+      if (getConfiguredGeminiKeys().length === 0) {
         res.status(503).json({
-          error: 'GEMINI_API_KEY is not configured in Secrets. Add your key to chat with QuestBot.',
+          error: 'GEMINI_API_KEY is not configured in Settings > Secrets. Add your key to chat with Cloudspire AI Guide.',
           code: 'GEMINI_NOT_CONFIGURED',
+          retryable: false,
         });
         return;
       }
@@ -1006,42 +1227,104 @@ export function createApiApp(): express.Express {
       const activeLocation = activeLocationId
         ? worldStore.getLocationTarget(activeLocationId)
         : undefined;
+      const activeLocFull = activeLocationId
+        ? worldStore.getLocations().find((l) => l.id === activeLocationId)
+        : undefined;
       const totalSites = worldStore.getLocations().length;
       const langName = LANGUAGE_LABELS[language] || 'English';
+      const normalizedDiff = normalizeDifficulty(difficulty);
 
       let liveWeatherNote = '';
       try {
-        const cond = await fetchLiveDarjeelingConditions(
-          activeLocation?.coords.lat ?? 27.0225,
-          activeLocation?.coords.lng ?? 88.2555,
-          1500
-        );
+        const weatherLat =
+          typeof playerCoords?.lat === 'number'
+            ? playerCoords.lat
+            : activeLocation?.coords.lat ?? 27.0225;
+        const weatherLng =
+          typeof playerCoords?.lng === 'number'
+            ? playerCoords.lng
+            : activeLocation?.coords.lng ?? 88.2555;
+        const cond = await fetchLiveDarjeelingConditions(weatherLat, weatherLng, 1500);
         liveWeatherNote = `Live Darjeeling Weather: ${cond.temperatureC}°C (${cond.conditionLabel}), cloud cover ${cond.cloudCoverPct}%, visibility ${cond.visibilityKm} km, wind ${cond.windKmh} km/h, sunrise ${cond.sunriseLocal} IST.`;
       } catch {
         liveWeatherNote = 'Live weather telemetry temporarily unavailable.';
       }
+
+      const distanceNote =
+        isUnlocked &&
+        activeLocation &&
+        playerCoords &&
+        typeof playerCoords.lat === 'number' &&
+        typeof playerCoords.lng === 'number'
+          ? `Player live distance to ${activeLocation.canonicalName}: ${calculateDistanceMeters(playerCoords, activeLocation.coords)} metres (100m required for photo verification).`
+          : '';
+
+      const riddleContext =
+        activeLocation && !isUnlocked
+          ? [
+              `Active mystery difficulty: ${normalizedDiff}.`,
+              activeRiddlePrompt?.trim()
+                ? `Current riddle the player sees: "${activeRiddlePrompt.trim().slice(0, 500)}"`
+                : activeLocFull?.defaultRiddles?.[normalizedDiff]
+                  ? `Current riddle the player sees: "${activeLocFull.defaultRiddles[normalizedDiff]}"`
+                  : '',
+              Array.isArray(hintsRevealed) && hintsRevealed.length > 0
+                ? `Hints already revealed: ${hintsRevealed.slice(0, 3).join(' | ')}`
+                : '',
+            ]
+              .filter(Boolean)
+              .join('\n')
+          : '';
 
       const contextSummary = [
         `You are the Cloudspire AI Guide, the helpful Himalayan expedition assistant for CLOUDSPIRE – DARJEELING.`,
         `Respond strictly in ${langName}.`,
         `Player progress: ${unlockedCount}/${totalSites} mysteries verified.`,
         liveWeatherNote,
+        distanceNote,
         activeLocation
           ? isUnlocked
-            ? `Player has unlocked: ${activeLocation.canonicalName}. Feel free to share rich verified heritage stories, route tips, and highlights.`
-            : `Player is currently investigating a HIDDEN MYSTERY CHECKPOINT (secret target: ${activeLocation.canonicalName}). CRITICAL RULE: NEVER reveal, spell out, or name "${activeLocation.canonicalName}" or its exact GPS coordinates. Only offer poetic clues and encourage them to solve the clue first, then travel within 100 m and verify a destination photo.`
+            ? `Player has unlocked: ${activeLocation.canonicalName}. Verified facts: ${activeLocation.verifiedFacts}. Feel free to share rich verified heritage stories, route tips, and highlights.`
+            : `Player is currently investigating a HIDDEN MYSTERY CHECKPOINT (secret target: ${activeLocation.canonicalName}; verified context: ${activeLocation.verifiedFacts}). CRITICAL RULE: NEVER reveal, spell out, or name "${activeLocation.canonicalName}" or its exact GPS coordinates. Only offer poetic clues grounded in the facts and encourage them to solve the clue first, then travel within 100 m and verify a destination photo.\n${riddleContext}`
           : 'No specific destination selected yet.',
-        `Only share verified, accurate history and safe Darjeeling tourism advice. Never fabricate historical dates or monuments. Keep replies concise (under 110 words) and helpful.`,
-      ].join('\n');
-
-      const recentHistory = history
-        .slice(-6)
-        .map((h) => `${h.role === 'user' ? 'Explorer' : 'Guide'}: ${h.text}`)
+        `Only share verified, accurate history and safe Darjeeling tourism advice. Never fabricate historical dates or monuments. Keep replies concise (under 120 words) and helpful.`,
+      ]
+        .filter(Boolean)
         .join('\n');
 
-      const response = await generateContentWithRetry(ai, {
+      // Build clean alternating multi-turn Content history starting with a 'user' turn
+      const sanitizedTurns: Array<{ role: 'user' | 'model'; text: string }> = [];
+      for (const item of Array.isArray(history) ? history.slice(-8) : []) {
+        const t = typeof item?.text === 'string' ? item.text.trim() : '';
+        if (!t) continue;
+        const mappedRole: 'user' | 'model' = item.role === 'user' ? 'user' : 'model';
+        if (sanitizedTurns.length === 0 && mappedRole !== 'user') {
+          // Skip leading welcome/assistant messages so conversation starts with 'user'
+          continue;
+        }
+        const prev = sanitizedTurns[sanitizedTurns.length - 1];
+        if (prev && prev.role === mappedRole) {
+          prev.text = `${prev.text}\n${t}`;
+        } else {
+          sanitizedTurns.push({ role: mappedRole, text: t.slice(0, 800) });
+        }
+      }
+
+      // Avoid duplicating the current prompt if client already included it at the tail
+      const lastTurn = sanitizedTurns[sanitizedTurns.length - 1];
+      if (lastTurn && lastTurn.role === 'user' && lastTurn.text === cleanMessage) {
+        sanitizedTurns.pop();
+      }
+      sanitizedTurns.push({ role: 'user', text: cleanMessage.slice(0, 800) });
+
+      const contents = sanitizedTurns.map((turn) => ({
+        role: turn.role,
+        parts: [{ text: turn.text }],
+      }));
+
+      const response = await generateWithConfiguredKeys({
         model: MODEL_TEXT,
-        contents: `${recentHistory ? recentHistory + '\n' : ''}Explorer: ${message.slice(0, 600)}`,
+        contents,
         config: {
           systemInstruction: contextSummary,
         },

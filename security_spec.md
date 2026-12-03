@@ -7,6 +7,8 @@
 4. **Canonical Answers Server-Only**: Riddle answers and verification secrets remain exclusively on the Express backend; `/riddles/{riddleId}` never stores plaintext answers.
 5. **Ownership & Immutability**: `progress`, `submissions`, and `leaderboard` entries require `uid == request.auth.uid`, enforce `isValidId()`, enforce string length bounds, and enforce server timestamps (`request.time`) on creation/update.
 6. **Admin-Only Catalog Writes**: `locations`, `quests`, `riddles`, `achievements`, `rewards`, `events`, and `/admins` can only be mutated by `isAdmin()`.
+7. **Atomic Clue Purchases**: `/users/{userId}/unlockedClues/{clueDocId}` documents are create-only, owner-scoped, strictly bounded (`clueNumber in [1, 2, 3]`, `costCredits == 10`), and enforced via `get()` + `getAfter()` so creating a clue receipt requires deducting 10 credits atomically from `/users/{userId}.xp`.
+8. **Atomic Credit Ledger & Welcome Bonus**: `/users/{userId}/creditTransactions/{transactionId}` records are immutable (`update: false`), owner-scoped, and bound atomically to `/users/{userId}.xp` updates (`lastCreditTxId`) for first-time `welcome_bonus` (+50 claimed once after sign-up when `welcomeBonusClaimed == false`), duplicate-locked `mystery_reward` (`qr` or `scanner+gps` with matching `/progress/{uid}_{locationId}`), `clue_purchase` (-10), and `daily_bonus`. Solving riddles (`riddle`) never grants credits.
 
 ## 2. Dirty Dozen Adversarial Payloads
 1. Unauthenticated read of `/users/u1/private/info` -> `PERMISSION_DENIED`
