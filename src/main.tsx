@@ -8,12 +8,18 @@ declare global {
   interface Window {
     gm_authFailure?: () => void;
     __gmpFallbackReason?: GmpFallbackReason;
+    __gmpFallbackErrorCode?: string;
   }
 }
 
-function dispatchMapsFallback(reason: GmpFallbackReason): void {
+function dispatchMapsFallback(reason: GmpFallbackReason, errorCode?: string): void {
   window.__gmpFallbackReason = reason;
-  window.dispatchEvent(new CustomEvent('gmp-map-fallback', { detail: { reason } }));
+  if (errorCode) {
+    window.__gmpFallbackErrorCode = errorCode;
+  }
+  window.dispatchEvent(
+    new CustomEvent('gmp-map-fallback', { detail: { reason, errorCode } })
+  );
   if (reason === 'quota') {
     window.dispatchEvent(new CustomEvent('gmp-quota-exceeded'));
   }
@@ -22,7 +28,7 @@ function dispatchMapsFallback(reason: GmpFallbackReason): void {
 // Tier 1 Maps Quota & Auth Detection (Case A Auto-Provisioned Demo Key & blocked/restricted keys)
 const prevGmAuthFailure = window.gm_authFailure;
 window.gm_authFailure = () => {
-  dispatchMapsFallback('auth');
+  dispatchMapsFallback('auth', window.__gmpFallbackErrorCode || 'AuthFailure');
   if (typeof prevGmAuthFailure === 'function') {
     try {
       prevGmAuthFailure();
@@ -50,10 +56,15 @@ const origConsoleError = console.error;
 console.error = (...args: unknown[]) => {
   origConsoleError.apply(console, args);
   const msg = args.map((a) => String(a)).join(' ');
-  if (QUOTA_ERROR_PATTERNS.some((pattern) => msg.includes(pattern))) {
-    dispatchMapsFallback('quota');
-  } else if (AUTH_ERROR_PATTERNS.some((pattern) => msg.includes(pattern))) {
-    dispatchMapsFallback('auth');
+  const quotaMatch = QUOTA_ERROR_PATTERNS.find((pattern) => msg.includes(pattern));
+  if (quotaMatch) {
+    dispatchMapsFallback('quota', quotaMatch);
+    return;
+  }
+  const authMatch = AUTH_ERROR_PATTERNS.find((pattern) => msg.includes(pattern));
+  if (authMatch) {
+    const codeMatch = msg.match(/\b([A-Za-z]+MapError)\b/)?.[1] || authMatch;
+    dispatchMapsFallback('auth', codeMatch);
   }
 };
 

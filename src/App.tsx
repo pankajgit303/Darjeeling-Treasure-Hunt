@@ -71,6 +71,7 @@ export default function App() {
     theme,
     activeView,
     introComplete,
+    setActiveView,
     setIntroComplete,
     setAuthenticatedPlayer,
     setStamps,
@@ -83,13 +84,22 @@ export default function App() {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerMode, setScannerMode] = useState<'photo' | 'qr'>('photo');
 
-  // Sync ?autostart=1 query param to skip cinematic loading screen when requested
+  // Sync ?autostart=1 query param or Maps retry reload state to resume Explore Map cleanly
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get('autostart') === '1') {
       setIntroComplete(true);
     }
-  }, [setIntroComplete]);
+    try {
+      if (window.sessionStorage.getItem('dq_resume_quest_after_reload') === '1') {
+        window.sessionStorage.removeItem('dq_resume_quest_after_reload');
+        setIntroComplete(true);
+        setActiveView('quest');
+      }
+    } catch {
+      // Ignore storage access errors in restricted browsers
+    }
+  }, [setActiveView, setIntroComplete]);
 
   // Hydrate persistent locations, events, leaderboard, anti-cheat logs & live Darjeeling weather
   useEffect(() => {

@@ -1060,7 +1060,11 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
       quotaExceeded ||
       (typeof window !== 'undefined' && Boolean(window.__gmpFallbackReason))
   );
+  const [fallbackErrorCode, setFallbackErrorCode] = useState<string | null>(() =>
+    typeof window !== 'undefined' ? window.__gmpFallbackErrorCode || null : null
+  );
   const [mapRetryNonce, setMapRetryNonce] = useState(0);
+  const mapViewportRef = useRef<HTMLDivElement | null>(null);
   const [locationConsentGiven, setLocationConsentGiven] = useState(false);
   const [remoteToolsOpen, setRemoteToolsOpen] = useState(false);
   const [explorePanelOpen, setExplorePanelOpen] = useState(false);
@@ -1099,11 +1103,18 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
   useEffect(() => {
     if (quotaExceeded || (typeof window !== 'undefined' && window.__gmpFallbackReason)) {
       setUseFallbackMap(true);
+      setFallbackErrorCode(window.__gmpFallbackErrorCode || (quotaExceeded ? 'OverQuotaMapError' : null));
     }
   }, [quotaExceeded]);
 
   useEffect(() => {
-    const onMapFallback = () => setUseFallbackMap(true);
+    const onMapFallback = (evt: Event) => {
+      const detail = (evt as CustomEvent<{ reason?: string; errorCode?: string }>).detail;
+      if (detail?.errorCode || window.__gmpFallbackErrorCode) {
+        setFallbackErrorCode(detail?.errorCode || window.__gmpFallbackErrorCode || null);
+      }
+      setUseFallbackMap(true);
+    };
     window.addEventListener('gmp-map-fallback', onMapFallback);
     window.addEventListener('gmp-quota-exceeded', onMapFallback);
     return () => {
@@ -1111,6 +1122,24 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
       window.removeEventListener('gmp-quota-exceeded', onMapFallback);
     };
   }, []);
+
+  useEffect(() => {
+    if (useFallbackMap || !MAPS_API_KEY || !mapViewportRef.current) return;
+    const container = mapViewportRef.current;
+    const checkGoogleErrorWidget = () => {
+      if (container.querySelector('.gm-err-container')) {
+        if (typeof window !== 'undefined' && !window.__gmpFallbackReason) {
+          window.__gmpFallbackReason = 'auth';
+        }
+        setFallbackErrorCode((prev) => prev || window.__gmpFallbackErrorCode || 'GoogleMapsLoadError');
+        setUseFallbackMap(true);
+      }
+    };
+    checkGoogleErrorWidget();
+    const observer = new MutationObserver(checkGoogleErrorWidget);
+    observer.observe(container, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, [useFallbackMap, mapRetryNonce]);
 
   useEffect(() => {
     if (!locationConsentGiven || typeof navigator === 'undefined' || !navigator.geolocation) return;
@@ -1177,7 +1206,32 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
     if (typeof window !== 'undefined' && !window.__gmpFallbackReason) {
       window.__gmpFallbackReason = 'error';
     }
+    if (typeof window !== 'undefined' && window.__gmpFallbackErrorCode) {
+      setFallbackErrorCode(window.__gmpFallbackErrorCode);
+    }
     setUseFallbackMap(true);
+  }, []);
+
+  const handleRetryGoogleMaps = useCallback(() => {
+    if (typeof window === 'undefined') return;
+    const mapsAlreadyLoaded = Boolean(
+      (window as unknown as { google?: { maps?: unknown } }).google?.maps
+    );
+    const hadPersistentFailure = Boolean(window.__gmpFallbackReason);
+    if (mapsAlreadyLoaded || hadPersistentFailure) {
+      try {
+        window.sessionStorage.setItem('dq_resume_quest_after_reload', '1');
+      } catch {
+        // Ignore storage restrictions
+      }
+      window.location.reload();
+      return;
+    }
+    window.__gmpFallbackReason = undefined;
+    window.__gmpFallbackErrorCode = undefined;
+    setFallbackErrorCode(null);
+    setMapRetryNonce((n) => n + 1);
+    setUseFallbackMap(false);
   }, []);
 
   const issueCameraCommand = (type: CameraCommand['type']) => {
@@ -1204,19 +1258,22 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
   const offlineRidgeMap = (
     /* Interactive Topographic Offline Ridge Map when offline, auth-blocked, or quota-capped */
     <div className="relative w-full h-full bg-gradient-to-br from-[#102E2A] via-[#0B1819] to-[#030712] p-5 flex flex-col justify-between">
-      <div className="flex items-center justify-between text-xs text-[#F5F1E8]/75">
-        <span>Topographic Offline Ridge Map · Darjeeling (26.99°N – 27.05°N)</span>
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#F5F1E8]/75">
+        <div className="flex flex-wrap items-center gap-2">
+          <span>Topographic Offline Ridge Map · Darjeeling (26.99°N – 27.05°N)</span>
+          {fallbackErrorCode && (
+            <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/30 text-[11px] text-amber-200">
+              {fallbackErrorCode === 'ApiTargetBlockedMapError'
+                ? 'Google Maps key blocked (ApiTargetBlockedMapError) — enable Maps JavaScript API in Google Cloud'
+                : `Google Maps unavailable (${fallbackErrorCode})`}
+            </span>
+          )}
+        </div>
         {MAPS_API_KEY && (
           <button
             type="button"
-            onClick={() => {
-              if (typeof window !== 'undefined') {
-                window.__gmpFallbackReason = undefined;
-              }
-              setMapRetryNonce((n) => n + 1);
-              setUseFallbackMap(false);
-            }}
-            className="underline text-[#FFB800]"
+            onClick={handleRetryGoogleMaps}
+            className="underline text-[#FFB800] whitespace-nowrap shrink-0"
           >
             Retry Google Maps
           </button>
@@ -1644,7 +1701,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
       )}
 
       {/* Explicit sized Map Viewport */}
-      <div className="relative w-full h-[440px] lg:h-[520px] bg-[#0B1416]">
+      <div ref={mapViewportRef} className="relative w-full h-[440px] lg:h-[520px] bg-[#0B1416]">
         <MapsErrorBoundary
           key={mapRetryNonce}
           fallback={offlineRidgeMap}
