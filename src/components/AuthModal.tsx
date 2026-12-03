@@ -408,6 +408,34 @@ export const AuthModal: React.FC = () => {
               {error}
             </div>
           )}
+
+          <div className="pt-2 border-t border-[#102E2A]/10 dark:border-white/10 text-center">
+            {postAuthView === 'admin' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setPostAuthView(null);
+                  setError(null);
+                  setNotice(null);
+                }}
+                className="text-xs font-semibold text-[#102E2A] dark:text-[#F5F1E8]/75 hover:underline"
+              >
+                Back to Explorer Sign In
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setPostAuthView('admin');
+                  setError(null);
+                  setNotice(null);
+                }}
+                className="text-xs font-semibold text-[#8B5CF6] hover:underline"
+              >
+                Admin Dashboard Sign In
+              </button>
+            )}
+          </div>
         </div>
       </div>
     </div>

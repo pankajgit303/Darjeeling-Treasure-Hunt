@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Bot, Send, X } from 'lucide-react';
+import { Send, X } from 'lucide-react';
 import { useQuestStore } from '../store/questStore';
 import { LanguageCode } from '../types/quest';
 
@@ -8,6 +8,21 @@ interface ChatMessage {
   text: string;
   retryPrompt?: string;
 }
+
+const ASSISTANT_LOGO_SRC = '/assets/aistudio/Screenshot_2026-12-03_171820_85f9718d.png';
+
+const AssistantLogo: React.FC<{ className?: string }> = ({ className = 'w-9 h-9' }) => (
+  <span
+    className={`inline-flex items-center justify-center rounded-full bg-white overflow-hidden ${className}`}
+  >
+    <img
+      src={ASSISTANT_LOGO_SRC}
+      alt="QuestBot Assistant"
+      className="w-full h-full object-contain p-1 select-none"
+      draggable={false}
+    />
+  </span>
+);
 
 export const QuestBotWidget: React.FC = () => {
   const {
@@ -109,8 +124,8 @@ export const QuestBotWidget: React.FC = () => {
         >
           <div className="px-4 py-3 bg-[#102E2A] text-[#F5F1E8] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-full bg-[#FFB800] text-[#030712] flex items-center justify-center">
-                <Bot className="w-4 h-4" />
+              <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0">
+                <AssistantLogo className="w-9 h-9" />
               </div>
               <div>
                 <p className="text-sm font-bold">QuestBot Guide</p>
@@ -229,9 +244,9 @@ export const QuestBotWidget: React.FC = () => {
         type="button"
         onClick={() => setQuestBotOpen(!questBotOpen)}
         aria-label={questBotOpen ? 'Close QuestBot Assistant' : 'Open QuestBot Assistant'}
-        className="w-13 h-13 rounded-full bg-[#102E2A] text-[#FFB800] border-2 border-[#FFB800] shadow-xl flex items-center justify-center hover:scale-105 transition-transform"
+        className="w-14 h-14 rounded-full bg-white shadow-2xl ring-2 ring-[#FFB800]/75 hover:ring-[#FFB800] flex items-center justify-center hover:scale-105 transition-all overflow-hidden"
       >
-        <Bot className="w-6 h-6" />
+        <AssistantLogo className="w-full h-full" />
       </button>
     </div>
   );
