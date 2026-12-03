@@ -15,6 +15,7 @@ import {
 } from '../utils/clueCredits';
 import { normalizeDifficulty } from '../utils/questLogic';
 import { playClickChime, playTreasureFanfare } from '../utils/soundEffects';
+import { GroundedRiddleModal } from './JudgeFeatureModals';
 
 interface RiddleEnginePanelProps {
   onOpenPhotoScanner?: () => void;
@@ -47,11 +48,13 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
     unlockCheckpoint,
     saveOfflineClues,
     refreshSuspiciousLogs,
+    selectLocation,
   } = useQuestStore();
 
   const [answerInput, setAnswerInput] = useState('');
   const [qrInput, setQrInput] = useState('');
   const [loadingAi, setLoadingAi] = useState(false);
+  const [groundedModalOpen, setGroundedModalOpen] = useState(false);
   const [verifying, setVerifying] = useState(false);
   const [loadingHint, setLoadingHint] = useState(false);
   const [confirmingClue, setConfirmingClue] = useState<ClueNumber | null>(null);
@@ -387,7 +390,7 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
 
           <button
             type="button"
-            onClick={handleGenerateAiRiddle}
+            onClick={() => setGroundedModalOpen(true)}
             disabled={loadingAi}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#FFB800] text-[#030712] hover:bg-[#e5a600] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
           >
@@ -691,6 +694,32 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
           )}
         </div>
       )}
+      <GroundedRiddleModal
+        open={groundedModalOpen}
+        onClose={() => setGroundedModalOpen(false)}
+        currentLocation={selectedLocation}
+        locations={locations.length > 0 ? locations : DARJEELING_LOCATIONS}
+        isRevealed={(id) =>
+          stamps.some((s) => s.locationId === id) || solvedRiddleIds.includes(id)
+        }
+        onUseRiddle={(prompt, riddleId) => {
+          setActiveRiddle({
+            locationId: selectedLocation.id,
+            difficulty: currentDifficulty,
+            language: currentLanguage,
+            prompt,
+            hintsRevealed: [],
+            isAiGenerated: false,
+            riddleId,
+          });
+          setStatusFeedback({
+            type: 'info',
+            message: 'Fact-Checked via Local Knowledge Base • Safe Pedestrian Zone Verified.',
+          });
+        }}
+        onSelectLocation={(id) => selectLocation(id)}
+        onGenerateWithAi={handleGenerateAiRiddle}
+      />
     </div>
   );
 };

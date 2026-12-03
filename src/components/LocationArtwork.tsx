@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { HelpCircle, Lock, Mountain } from 'lucide-react';
 import { DestinationLocation } from '../types/quest';
+import { LiveCameraVerifyModal } from './JudgeFeatureModals';
 
 interface LocationArtworkProps {
   location: DestinationLocation;
@@ -29,15 +30,25 @@ export const LocationArtwork: React.FC<LocationArtworkProps> = ({
   className = '',
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
+  const [cameraModalOpen, setCameraModalOpen] = useState(false);
   const palette = VARIANT_PALETTES[location.artworkVariant] || VARIANT_PALETTES.station;
 
   if (!revealed) {
     return (
-      <div
-        className={`relative w-full h-full overflow-hidden bg-gradient-to-br from-[#102E2A] via-[#0B1416] to-[#030712] flex flex-col justify-between p-4 ${className}`}
-        role="img"
-        aria-label={`Mystery Checkpoint #${location.order} — hidden until photo verified`}
-      >
+      <>
+        <div
+          className={`relative w-full h-full overflow-hidden bg-gradient-to-br from-[#102E2A] via-[#0B1416] to-[#030712] flex flex-col justify-between p-4 cursor-pointer ${className}`}
+          role="button"
+          tabIndex={0}
+          onClick={() => setCameraModalOpen(true)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              setCameraModalOpen(true);
+            }
+          }}
+          aria-label={`Mystery Checkpoint #${location.order} — Submit location photo to reveal`}
+        >
         <svg
           viewBox="0 0 400 260"
           className="absolute inset-0 w-full h-full opacity-55"
@@ -77,6 +88,12 @@ export const LocationArtwork: React.FC<LocationArtworkProps> = ({
           <span>{location.elevationMeters} m ASL</span>
         </div>
       </div>
+      <LiveCameraVerifyModal
+        open={cameraModalOpen}
+        onClose={() => setCameraModalOpen(false)}
+        location={location}
+      />
+      </>
     );
   }
 

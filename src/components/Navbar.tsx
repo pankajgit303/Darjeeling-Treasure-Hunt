@@ -21,6 +21,7 @@ import { useTranslation } from '../i18n/useTranslation';
 import { signOutFirebase } from '../lib/firebase';
 import { useQuestStore } from '../store/questStore';
 import { AdventureMode, AppView, DifficultyLevel, LanguageCode } from '../types/quest';
+import { CreditsRewardsModal } from './JudgeFeatureModals';
 import { PWAInstallButton } from './PWAInstallButton';
 
 const BOTTOM_NAV_ITEMS: {
@@ -57,6 +58,7 @@ export const Navbar: React.FC = () => {
   const { t, tMode } = useTranslation();
 
   const [signInMenuOpen, setSignInMenuOpen] = useState(false);
+  const [rewardsModalOpen, setRewardsModalOpen] = useState(false);
   const signInMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -149,7 +151,7 @@ export const Navbar: React.FC = () => {
             {/* Coin Icon Showing Total Credits */}
             <button
               type="button"
-              onClick={() => handleNav(player ? 'dashboard' : 'leaderboard')}
+              onClick={() => setRewardsModalOpen(true)}
               title={t('nav.creditsTooltip')}
               aria-label={`${t('nav.creditsTooltip')}: ${totalCredits}`}
               className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 min-h-[36px] sm:min-h-0 py-1.5 rounded-lg border border-[#FFB800]/45 bg-[#FFB800]/12 text-[#b47b00] dark:text-[#FFB800] text-xs font-mono-tabular font-bold hover:bg-[#FFB800]/20 transition-colors whitespace-nowrap shrink-0"
@@ -485,6 +487,11 @@ export const Navbar: React.FC = () => {
           </div>
         </div>
       )}
+      <CreditsRewardsModal
+        open={rewardsModalOpen}
+        onClose={() => setRewardsModalOpen(false)}
+        onViewDashboard={() => handleNav('dashboard')}
+      />
     </>
   );
 };

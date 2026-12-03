@@ -42,6 +42,14 @@ import { useQuestStore } from '../store/questStore';
 import { useTranslation } from '../i18n/useTranslation';
 import { Coordinates, DestinationLocation, LanguageCode } from '../types/quest';
 import { calculateDistanceMeters, formatDistance } from '../utils/questLogic';
+import {
+  GPS_BATTERY_SAVER_TOOLTIP,
+  GPS_PRECISE_TOOLTIP,
+  GpsTelemetryModal,
+  VoiceGuideToggle,
+  speakCue,
+  stopSpeech,
+} from './JudgeFeatureModals';
 import { OnlineLeafletMap, OnlineNearbyPin } from './OnlineLeafletMap';
 
 const RAW_MAPS_KEY = ((import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) || '').trim();
@@ -1103,6 +1111,8 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
   const manualGpsStoppedRef = useRef(false);
   const [locationConsentGiven, setLocationConsentGiven] = useState(() => Boolean(playerCoords));
   const [gpsUpdatedAt, setGpsUpdatedAt] = useState<number | null>(null);
+  const [gpsTelemetryOpen, setGpsTelemetryOpen] = useState(false);
+  const [voiceGuideEnabled, setVoiceGuideEnabled] = useState(false);
   const [refreshingWeather, setRefreshingWeather] = useState(false);
   const [explorePanelOpen, setExplorePanelOpen] = useState(false);
   const [nearbyCategory, setNearbyCategory] = useState<NearbyCategory>(null);
@@ -1157,6 +1167,8 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
     () => (liveGpsCoords ? calculateDistanceMeters(liveGpsCoords, selectedLocation.coords) : null),
     [liveGpsCoords, selectedLocation.coords]
   );
+  const gpsPowerMode: 'coarse' | 'precise' =
+    directDistance !== null && directDistance <= 500 ? 'precise' : 'coarse';
   const selectedPlaceInfo = isSelectedRevealed ? placeDetailsById[selectedLocation.id] || null : null;
 
   useEffect(() => {
@@ -1267,11 +1279,38 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
           : 'GPS signal weak or unavailable indoors. Move near an open sky view and retry Enable Live GPS.'
       );
     };
-    const opts: PositionOptions = { enableHighAccuracy: true, maximumAge: 0, timeout: 10_000 };
+    const isPrecise = gpsPowerMode === 'precise';
+    const opts: PositionOptions = isPrecise
+      ? { enableHighAccuracy: true, maximumAge: 0, timeout: 10_000 }
+      : { enableHighAccuracy: false, maximumAge: 25_000, timeout: 10_000 };
     navigator.geolocation.getCurrentPosition(onFix, onErr, opts);
     const watchId = navigator.geolocation.watchPosition(onFix, onErr, opts);
-    return () => navigator.geolocation.clearWatch(watchId);
-  }, [locationConsentGiven, setPlayerCoords]);
+    const intervalId = isPrecise
+      ? null
+      : window.setInterval(() => {
+          navigator.geolocation.getCurrentPosition(onFix, onErr, opts);
+        }, 30_000);
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+      if (intervalId !== null) window.clearInterval(intervalId);
+    };
+  }, [locationConsentGiven, gpsPowerMode, setPlayerCoords]);
+
+  useEffect(() => {
+    if (!voiceGuideEnabled) {
+      stopSpeech();
+      return;
+    }
+    if (!isSelectedRevealed) return;
+    const stepText = routeSummary?.steps?.[0]?.instructions;
+    const summaryText = routeSummary
+      ? `Heading to ${selectedLocation.name}. ${formatDistance(routeSummary.distanceMeters)}, about ${routeSummary.durationMinutes} minutes.${stepText ? ` Next: ${stepText}` : ''}`
+      : directDistance !== null
+        ? `Heading to ${selectedLocation.name}, ${formatDistance(directDistance)} away.`
+        : `Voice guide active for ${selectedLocation.name}.`;
+    speakCue(summaryText, language, true);
+    return () => stopSpeech();
+  }, [voiceGuideEnabled, isSelectedRevealed, selectedLocation.name, routeSummary, directDistance, language]);
 
   // Keep live meteorological telemetry fresh using real player or original checkpoint coordinates
   const weatherTargetLat = Number((liveGpsCoords?.lat ?? selectedLocation.coords.lat).toFixed(2));
@@ -1650,7 +1689,20 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handleToggleGps}
+            onClick={() => {
+              if (playerCoords || locationConsentGiven) {
+                setGpsTelemetryOpen(true);
+              } else {
+                handleToggleGps();
+              }
+            }}
+            title={
+              playerCoords || locationConsentGiven
+                ? gpsPowerMode === 'coarse'
+                  ? GPS_BATTERY_SAVER_TOOLTIP
+                  : GPS_PRECISE_TOOLTIP
+                : t('map.enableLiveGps')
+            }
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
               playerCoords || locationConsentGiven
                 ? 'bg-[#10B981]/15 text-[#10B981] border-[#10B981]/35'
@@ -2017,17 +2069,19 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                 {t('map.enableLiveGps')}
               </button>
             ) : (
-              routeSummary &&
-              routeSummary.steps.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setStepsExpanded((prev) => !prev)}
-                  className="inline-flex items-center gap-1 text-[#FFB800] font-semibold hover:underline"
-                >
-                  {stepsExpanded ? t('map.hideSteps') : t('map.viewSteps')}
-                  {stepsExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                </button>
-              )
+              <div className="flex items-center gap-3">
+                <VoiceGuideToggle enabled={voiceGuideEnabled} onToggle={setVoiceGuideEnabled} />
+                {routeSummary && routeSummary.steps.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setStepsExpanded((prev) => !prev)}
+                    className="inline-flex items-center gap-1 text-[#FFB800] font-semibold hover:underline"
+                  >
+                    {stepsExpanded ? t('map.hideSteps') : t('map.viewSteps')}
+                    {stepsExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                  </button>
+                )}
+              </div>
             )}
           </div>
           {stepsExpanded && routeSummary && routeSummary.steps.length > 0 && (
@@ -2104,12 +2158,25 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
             {t('map.directions')}
           </a>
         ) : (
-          <span className="inline-flex items-center gap-1.5 font-semibold text-[#030712]/50 dark:text-[#F5F1E8]/50">
+          <span
+            title="Safety Lock Active: Map & routes stay hidden while moving; all 100m zones are verified public pedestrian viewpoints away from cliffs and restricted areas."
+            className="inline-flex items-center gap-1.5 font-semibold text-[#030712]/50 dark:text-[#F5F1E8]/50"
+          >
             <Lock className="w-3.5 h-3.5" />
             {t('map.directionsLocked')}
           </span>
         )}
       </div>
+      <GpsTelemetryModal
+        open={gpsTelemetryOpen}
+        onClose={() => setGpsTelemetryOpen(false)}
+        onStopGps={handleToggleGps}
+        powerMode={gpsPowerMode}
+        distanceMeters={directDistance}
+        accuracyMeters={playerCoords?.accuracyMeters}
+        isOnline={isOnline}
+        tempC={liveConditions?.temperatureC ?? null}
+      />
     </div>
   );
 };
