@@ -84,6 +84,7 @@ interface QuestStoreState {
   solvedRiddleIds: string[];
   solvedLogicIds: string[];
   unlockedClues: Record<string, number[]>;
+  verifiedPhotos: Record<string, string>;
   stamps: PassportStamp[];
   dailyChallenges: DailyChallenge[];
   leaderboard: LeaderboardEntry[];
@@ -124,6 +125,7 @@ interface QuestStoreState {
   }) => PlayerProfile;
   setStamps: (stamps: PassportStamp[]) => void;
   setUnlockedClues: (unlockedClues: Record<string, number[]>) => void;
+  saveVerifiedPhoto: (locationId: string, dataUrl: string) => void;
   purchaseClueWithCredits: (
     locationId: string,
     clueNumber: ClueNumber
@@ -249,6 +251,7 @@ export const useQuestStore = create<QuestStoreState>()(
       solvedRiddleIds: [],
       solvedLogicIds: [],
       unlockedClues: {},
+      verifiedPhotos: {},
       stamps: [],
       dailyChallenges: INITIAL_DAILY_CHALLENGES,
       leaderboard: [],
@@ -404,6 +407,7 @@ export const useQuestStore = create<QuestStoreState>()(
                 solvedRiddleIds: [],
                 solvedLogicIds: [],
                 unlockedClues: {},
+      verifiedPhotos: {},
                 dailyChallenges: INITIAL_DAILY_CHALLENGES,
                 team: null,
                 lastTreasureUnlock: null,
@@ -507,6 +511,7 @@ export const useQuestStore = create<QuestStoreState>()(
           solvedRiddleIds: [],
           solvedLogicIds: [],
           unlockedClues: {},
+      verifiedPhotos: {},
           dailyChallenges: INITIAL_DAILY_CHALLENGES,
           lastTreasureUnlock: null,
           team: null,
@@ -549,6 +554,13 @@ export const useQuestStore = create<QuestStoreState>()(
 
       setStamps: (stamps) => set({ stamps }),
       setUnlockedClues: (unlockedClues) => set({ unlockedClues }),
+      saveVerifiedPhoto: (locationId, dataUrl) =>
+        set((state) => ({
+          verifiedPhotos: {
+            ...state.verifiedPhotos,
+            [locationId]: dataUrl,
+          },
+        })),
       purchaseClueWithCredits: async (locationId, clueNumber) => {
         const state = get();
         if (!state.player) {
@@ -633,6 +645,7 @@ export const useQuestStore = create<QuestStoreState>()(
           solvedRiddleIds: [],
           solvedLogicIds: [],
           unlockedClues: {},
+      verifiedPhotos: {},
           dailyChallenges: INITIAL_DAILY_CHALLENGES,
           lastTreasureUnlock: null,
           team: null,
@@ -1418,6 +1431,7 @@ export const useQuestStore = create<QuestStoreState>()(
             solvedRiddleIds: [],
             solvedLogicIds: [],
             unlockedClues: {},
+      verifiedPhotos: {},
             dailyChallenges: INITIAL_DAILY_CHALLENGES,
             team: null,
             leaderboard: [],
@@ -1456,6 +1470,7 @@ export const useQuestStore = create<QuestStoreState>()(
         solvedRiddleIds: state.solvedRiddleIds,
         solvedLogicIds: state.solvedLogicIds,
         unlockedClues: state.unlockedClues,
+        verifiedPhotos: state.verifiedPhotos,
         dailyChallenges: state.dailyChallenges,
         team: state.team,
         locations: state.locations,

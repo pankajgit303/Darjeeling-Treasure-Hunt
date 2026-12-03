@@ -534,6 +534,9 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
 
       if (data.checkpointUnlocked && typeof data.xpAwarded === 'number' && data.xpAwarded > 0) {
         completeDailyChallenge('scanner');
+        if (previewDataUrl) {
+          useQuestStore.getState().saveVerifiedPhoto(targetLocation.id, previewDataUrl);
+        }
         unlockCheckpoint({
           location: targetLocation,
           xpAwarded: data.xpAwarded,

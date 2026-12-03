@@ -403,6 +403,7 @@ export const LiveCameraVerifyModal: React.FC<LiveCameraVerifyModalProps> = ({ op
     markRiddleSolved,
     unlockCheckpoint,
     completeDailyChallenge,
+    saveVerifiedPhoto,
   } = useQuestStore();
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [preview, setPreview] = useState<{ dataUrl: string; mime: string } | null>(null);
@@ -482,6 +483,7 @@ export const LiveCameraVerifyModal: React.FC<LiveCameraVerifyModalProps> = ({ op
         return;
       }
       completeDailyChallenge('scanner');
+      saveVerifiedPhoto(location.id, preview.dataUrl);
       unlockCheckpoint({
         location,
         xpAwarded: Number(data.xpAwarded) || location.baseXp,
@@ -500,6 +502,9 @@ export const LiveCameraVerifyModal: React.FC<LiveCameraVerifyModalProps> = ({ op
   };
 
   const handleDemoVerify = () => {
+    if (preview?.dataUrl) {
+      saveVerifiedPhoto(location.id, preview.dataUrl);
+    }
     markRiddleSolved(location.id);
     playTreasureFanfare(soundMuted);
     setStatus({

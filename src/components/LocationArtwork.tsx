@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { HelpCircle, Lock, Mountain } from 'lucide-react';
+import { useQuestStore } from '../store/questStore';
 import { DestinationLocation } from '../types/quest';
 import { LiveCameraVerifyModal } from './JudgeFeatureModals';
 
@@ -31,7 +32,12 @@ export const LocationArtwork: React.FC<LocationArtworkProps> = ({
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
   const [cameraModalOpen, setCameraModalOpen] = useState(false);
+  const verifiedPhotoUrl = useQuestStore((s) => s.verifiedPhotos[location.id]);
   const palette = VARIANT_PALETTES[location.artworkVariant] || VARIANT_PALETTES.station;
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [location.id, verifiedPhotoUrl]);
 
   if (!revealed) {
     return (
@@ -97,10 +103,12 @@ export const LocationArtwork: React.FC<LocationArtworkProps> = ({
     );
   }
 
-  if (location.imageUrl && !imgFailed) {
+  const resolvedImageSrc = verifiedPhotoUrl || location.imageUrl;
+
+  if (resolvedImageSrc && !imgFailed) {
     return (
       <img
-        src={location.imageUrl}
+        src={resolvedImageSrc}
         alt={`${location.name} — ${location.subtitle} in Darjeeling`}
         referrerPolicy="no-referrer"
         loading="lazy"
