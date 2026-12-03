@@ -158,6 +158,40 @@ async function fetchLiveDarjeelingConditions(
   return conditions;
 }
 
+export function parseCheckpointQrPayload(raw: unknown): { token: string; locationId?: string } {
+  const text = typeof raw === 'string' ? raw.trim() : '';
+  if (!text) return { token: '' };
+
+  if (text.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(text) as Record<string, unknown>;
+      const token = [parsed.qrToken, parsed.qrSecretToken, parsed.token].find(
+        (v): v is string => typeof v === 'string' && v.trim().length > 0
+      );
+      const locationId =
+        typeof parsed.locationId === 'string' && parsed.locationId.trim()
+          ? parsed.locationId.trim()
+          : undefined;
+      return { token: (token || '').trim().toUpperCase(), locationId };
+    } catch {
+      // Not valid JSON — fall through and treat as plain text
+    }
+  }
+
+  if (/^https?:\/\//i.test(text)) {
+    try {
+      const url = new URL(text);
+      const token = url.searchParams.get('qr') || url.searchParams.get('token') || url.searchParams.get('qrToken');
+      const locationId = url.searchParams.get('locationId') || undefined;
+      if (token) return { token: token.trim().toUpperCase(), locationId };
+    } catch {
+      // ignore malformed URL
+    }
+  }
+
+  return { token: text.toUpperCase() };
+}
+
 export function createApiApp(): express.Express {
   const app = express();
   app.use(express.json({ limit: '8mb' }));
@@ -717,7 +751,20 @@ export function createApiApp(): express.Express {
     const effectiveRadiusMeters = Math.min(100, target.checkpointRadiusMeters || 100);
     const inGeofence = distanceMeters <= effectiveRadiusMeters;
 
-    if (qrToken && qrToken.trim().toUpperCase() === target.qrSecretToken) {
+    // Admin-printed QR codes encode JSON: {"locationId":"...","qrToken":"..."}.
+    // Accept that payload, a URL with ?qr=/?token=, or the bare token text.
+    const parsedQr = parseCheckpointQrPayload(qrToken);
+    if (parsedQr.locationId && parsedQr.locationId !== target.id) {
+      res.status(400).json({
+        verified: false,
+        method: 'qr',
+        distanceMeters,
+        error: 'This QR code belongs to a different checkpoint. Find the plaque for your current mystery.',
+      });
+      return;
+    }
+
+    if (parsedQr.token && parsedQr.token === String(target.qrSecretToken || '').trim().toUpperCase()) {
       if (!inGeofence) {
         if (distanceMeters > 2000) {
           worldStore.recordSubmissionLog({

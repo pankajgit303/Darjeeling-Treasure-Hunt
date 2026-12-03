@@ -236,7 +236,14 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
             status: 'rejected',
             distanceMeters: data.distanceMeters,
           }).catch(() => {});
-          setError(data.error || `Scanned "${token}" — not a valid code for ${displayTargetName}.`);
+          let shownToken = token.trim();
+          try {
+            const parsed = JSON.parse(shownToken) as { qrToken?: string };
+            if (parsed && typeof parsed.qrToken === 'string') shownToken = parsed.qrToken;
+          } catch {
+            // plain-text QR
+          }
+          setError(data.error || `Scanned "${shownToken}" — not a valid code for ${displayTargetName}.`);
         }
       } catch {
         setError('Unable to verify QR code with server.');
