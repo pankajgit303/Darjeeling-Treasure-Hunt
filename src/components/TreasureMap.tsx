@@ -39,6 +39,7 @@ import { DARJEELING_CENTER, DARJEELING_LOCATIONS } from '../data/darjeelingLocat
 import { useQuestStore } from '../store/questStore';
 import { Coordinates, DestinationLocation } from '../types/quest';
 import { calculateDistanceMeters, formatDistance } from '../utils/questLogic';
+import { OnlineLeafletMap, OnlineNearbyPin } from './OnlineLeafletMap';
 
 const RAW_MAPS_KEY = ((import.meta.env.VITE_GOOGLE_MAPS_API_KEY as string | undefined) || '').trim();
 const MAPS_API_KEY =
@@ -1063,6 +1064,10 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
   const [fallbackErrorCode, setFallbackErrorCode] = useState<string | null>(() =>
     typeof window !== 'undefined' ? window.__gmpFallbackErrorCode || null : null
   );
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+  const [leafletFailed, setLeafletFailed] = useState(false);
   const [mapRetryNonce, setMapRetryNonce] = useState(0);
   const mapViewportRef = useRef<HTMLDivElement | null>(null);
   const [locationConsentGiven, setLocationConsentGiven] = useState(false);
@@ -1142,6 +1147,20 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
   }, [useFallbackMap, mapRetryNonce]);
 
   useEffect(() => {
+    const onOnline = () => {
+      setIsOnline(true);
+      setLeafletFailed(false);
+    };
+    const onOffline = () => setIsOnline(false);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!locationConsentGiven || typeof navigator === 'undefined' || !navigator.geolocation) return;
     const watchId = navigator.geolocation.watchPosition(
       (pos) => {
@@ -1191,12 +1210,12 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
     setPlaceDetailsById((prev) => ({ ...prev, [locId]: info }));
   }, []);
 
-  const handleNearbyLoaded = useCallback((pins: NearbyPlacePin[], statusMsg: string | null) => {
+  const handleNearbyLoaded = useCallback((pins: OnlineNearbyPin[], statusMsg: string | null) => {
     setNearbyPins(pins);
     setNearbyStatus(statusMsg);
   }, []);
 
-  const handleSearchPinSelected = useCallback((pin: NearbyPlacePin) => {
+  const handleSearchPinSelected = useCallback((pin: OnlineNearbyPin) => {
     setSearchedPin(pin);
     setSearchQuery(pin.displayName);
     setCameraCommand({ type: 'point', point: pin.position, nonce: Date.now() });
@@ -1255,29 +1274,43 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
   const targetSvgX = ((selectedLocation.coords.lng - 88.228) / (88.29 - 88.228)) * 700 + 50;
   const targetSvgY = (1 - (selectedLocation.coords.lat - 26.99) / (27.055 - 26.99)) * 340 + 35;
 
+  const showGoogleMap = !useFallbackMap && Boolean(MAPS_API_KEY) && isOnline;
+  const showOnlineLeafletMap = !showGoogleMap && isOnline && !leafletFailed;
+  const showOfflineSvgMap = !showGoogleMap && !showOnlineLeafletMap;
+
   const offlineRidgeMap = (
-    /* Interactive Topographic Offline Ridge Map when offline, auth-blocked, or quota-capped */
+    /* Interactive Topographic Offline Ridge Map when genuinely offline or map tiles unavailable */
     <div className="relative w-full h-full bg-gradient-to-br from-[#102E2A] via-[#0B1819] to-[#030712] p-5 flex flex-col justify-between">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#F5F1E8]/75">
         <div className="flex flex-wrap items-center gap-2">
           <span>Topographic Offline Ridge Map · Darjeeling (26.99°N – 27.05°N)</span>
           {fallbackErrorCode && (
             <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/30 text-[11px] text-amber-200">
-              {fallbackErrorCode === 'ApiTargetBlockedMapError'
-                ? 'Google Maps key blocked (ApiTargetBlockedMapError) — enable Maps JavaScript API in Google Cloud'
-                : `Google Maps unavailable (${fallbackErrorCode})`}
+              {fallbackErrorCode}
             </span>
           )}
         </div>
-        {MAPS_API_KEY && (
+        <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={handleRetryGoogleMaps}
-            className="underline text-[#FFB800] whitespace-nowrap shrink-0"
+            onClick={() => {
+              setLeafletFailed(false);
+              setIsOnline(typeof navigator !== 'undefined' ? navigator.onLine : true);
+            }}
+            className="underline text-[#10B981] whitespace-nowrap shrink-0"
           >
-            Retry Google Maps
+            Retry Online Map
           </button>
-        )}
+          {MAPS_API_KEY && (
+            <button
+              type="button"
+              onClick={handleRetryGoogleMaps}
+              className="underline text-[#FFB800] whitespace-nowrap shrink-0"
+            >
+              Retry Google Maps
+            </button>
+          )}
+        </div>
       </div>
 
       <svg
@@ -1380,6 +1413,48 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
           Open Directions
         </a>
       </div>
+    </div>
+  );
+
+  const onlineLeafletMap = (
+    <div className="relative w-full h-full">
+      <OnlineLeafletMap
+        locations={safeLocations}
+        selectedLocation={selectedLocation}
+        unlockedIds={unlockedIds}
+        effectiveCoords={effectiveCoords}
+        showRoute={showRoute}
+        travelMode={travelMode}
+        mapType={mapType}
+        cameraCommand={cameraCommand}
+        nearbyCategory={nearbyCategory}
+        searchQuery={searchQuery}
+        nearbyPins={nearbyPins}
+        searchedPin={searchedPin}
+        onSelectLocation={selectLocation}
+        onRouteState={setRouteState}
+        onRouteComputed={setRouteSummary}
+        onSuggestionsChanged={setSearchSuggestions}
+        onNearbyPinsLoaded={handleNearbyLoaded}
+        onSearchPinSelected={handleSearchPinSelected}
+        onLoadFailed={() => setLeafletFailed(true)}
+      />
+      {MAPS_API_KEY && (
+        <div className="absolute top-2.5 right-2.5 z-[450] flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#030712]/80 backdrop-blur border border-white/15 text-[11px] text-[#F5F1E8]/90 shadow-md">
+          <span>
+            {fallbackErrorCode
+              ? `Live Map (OSM) · Google Maps: ${fallbackErrorCode}`
+              : 'Live Online Map · OpenStreetMap'}
+          </span>
+          <button
+            type="button"
+            onClick={handleRetryGoogleMaps}
+            className="text-[#FFB800] underline font-semibold"
+          >
+            Retry Google Maps
+          </button>
+        </div>
+      )}
     </div>
   );
 
@@ -1496,7 +1571,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
             </div>
           )}
 
-          {!useFallbackMap && (
+          {!showOfflineSvgMap && (
             <>
               <button
                 type="button"
@@ -1567,7 +1642,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
       </div>
 
       {/* Collapsible Explore Stops & Place Search Drawer */}
-      {!useFallbackMap && explorePanelOpen && (
+      {!showOfflineSvgMap && explorePanelOpen && (
         <div className="px-4 py-3 text-xs bg-[#F5F1E8]/70 dark:bg-[#081012] border-b border-[#102E2A]/15 dark:border-white/10 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="relative flex-1 min-w-[220px]">
@@ -1704,10 +1779,10 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
       <div ref={mapViewportRef} className="relative w-full h-[440px] lg:h-[520px] bg-[#0B1416]">
         <MapsErrorBoundary
           key={mapRetryNonce}
-          fallback={offlineRidgeMap}
+          fallback={showOnlineLeafletMap ? onlineLeafletMap : offlineRidgeMap}
           onError={handleFallbackRequested}
         >
-          {!useFallbackMap && MAPS_API_KEY ? (
+          {showGoogleMap ? (
             <APIProvider
               apiKey={MAPS_API_KEY}
               libraries={['marker', 'routes', 'places']}
@@ -1738,6 +1813,8 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                 onFallbackRequested={handleFallbackRequested}
               />
             </APIProvider>
+          ) : showOnlineLeafletMap ? (
+            onlineLeafletMap
           ) : (
             offlineRidgeMap
           )}
