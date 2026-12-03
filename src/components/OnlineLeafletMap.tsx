@@ -157,7 +157,7 @@ interface OnlineLeafletMapProps {
   selectedLocation: DestinationLocation;
   unlockedIds: Set<string>;
   revealedIds: Set<string>;
-  effectiveCoords: OnlineLatLngPoint;
+  playerCoords: OnlineLatLngPoint | null;
   showRoute: boolean;
   travelMode: OnlineTravelModeOption;
   mapType: OnlineMapLayerOption;
@@ -182,7 +182,7 @@ export const OnlineLeafletMap: React.FC<OnlineLeafletMapProps> = ({
   selectedLocation,
   unlockedIds,
   revealedIds,
-  effectiveCoords,
+  playerCoords,
   showRoute,
   travelMode,
   mapType,
@@ -312,18 +312,22 @@ export const OnlineLeafletMap: React.FC<OnlineLeafletMapProps> = ({
     if (cameraCommand.type === 'target') {
       map.setView([selectedLocation.coords.lat, selectedLocation.coords.lng], 15);
     } else if (cameraCommand.type === 'explorer') {
-      map.setView([effectiveCoords.lat, effectiveCoords.lng], 15);
+      if (playerCoords) {
+        map.setView([playerCoords.lat, playerCoords.lng], 15);
+      }
     } else if (cameraCommand.type === 'point' && cameraCommand.point) {
       map.setView([cameraCommand.point.lat, cameraCommand.point.lng], 16);
     } else if (cameraCommand.type === 'fit-all') {
       const pts: Array<[number, number]> = locations.map((l) => [l.coords.lat, l.coords.lng]);
-      pts.push([effectiveCoords.lat, effectiveCoords.lng]);
+      if (playerCoords) {
+        pts.push([playerCoords.lat, playerCoords.lng]);
+      }
       if (pts.length > 0) {
         const bounds = L.latLngBounds(pts);
         map.fitBounds(bounds, { padding: [48, 48] });
       }
     }
-  }, [mapReady, cameraCommand, locations, selectedLocation.coords.lat, selectedLocation.coords.lng, effectiveCoords.lat, effectiveCoords.lng]);
+  }, [mapReady, cameraCommand, locations, selectedLocation.coords.lat, selectedLocation.coords.lng, playerCoords?.lat, playerCoords?.lng]);
 
   // Render checkpoint markers, geofence circle, and live explorer marker
   useEffect(() => {
@@ -388,24 +392,26 @@ export const OnlineLeafletMap: React.FC<OnlineLeafletMapProps> = ({
         group.addLayer(marker);
       });
 
-    const explorerIcon = L.divIcon({
-      className: 'darj-explorer-pin',
-      html: `<div style="width:28px;height:28px;border-radius:9999px;background:#8B5CF6;border:2px solid #F5F1E8;color:#F5F1E8;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;box-shadow:0 3px 12px rgba(0,0,0,0.45);transform:translate(-50%,-50%);cursor:pointer;">You</div>`,
-      iconSize: [0, 0],
-    });
-    const dist = formatDistance(calculateDistanceMeters(effectiveCoords, selectedLocation.coords));
-    const explorerMarker = L.marker([effectiveCoords.lat, effectiveCoords.lng], {
-      icon: explorerIcon,
-      zIndexOffset: 1200,
-    }).bindPopup(
-      `<div style="color:#030712;font-family:sans-serif;">
-        <div style="font-weight:700;font-size:13px;">Your Explorer Position</div>
-        <div style="font-size:11px;color:#475569;margin-top:2px;">${effectiveCoords.lat.toFixed(4)}° N, ${effectiveCoords.lng.toFixed(4)}° E</div>
-        <div style="font-size:11px;color:#6D28D9;font-weight:600;margin-top:4px;">${escapeHtml(dist)} from selected target</div>
-      </div>`
-    );
-    group.addLayer(explorerMarker);
-  }, [mapReady, locations, selectedLocation, unlockedIds, revealedIds, effectiveCoords, onSelectLocation]);
+    if (playerCoords) {
+      const explorerIcon = L.divIcon({
+        className: 'darj-explorer-pin',
+        html: `<div style="width:28px;height:28px;border-radius:9999px;background:#8B5CF6;border:2px solid #F5F1E8;color:#F5F1E8;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;box-shadow:0 3px 12px rgba(0,0,0,0.45);transform:translate(-50%,-50%);cursor:pointer;">You</div>`,
+        iconSize: [0, 0],
+      });
+      const dist = formatDistance(calculateDistanceMeters(playerCoords, selectedLocation.coords));
+      const explorerMarker = L.marker([playerCoords.lat, playerCoords.lng], {
+        icon: explorerIcon,
+        zIndexOffset: 1200,
+      }).bindPopup(
+        `<div style="color:#030712;font-family:sans-serif;">
+          <div style="font-weight:700;font-size:13px;">Your Live GPS Position</div>
+          <div style="font-size:11px;color:#475569;margin-top:2px;">${playerCoords.lat.toFixed(4)}° N, ${playerCoords.lng.toFixed(4)}° E</div>
+          <div style="font-size:11px;color:#6D28D9;font-weight:600;margin-top:4px;">${escapeHtml(dist)} from selected target</div>
+        </div>`
+      );
+      group.addLayer(explorerMarker);
+    }
+  }, [mapReady, locations, selectedLocation, unlockedIds, revealedIds, playerCoords, onSelectLocation]);
 
   // Render nearby/searched pins
   useEffect(() => {
@@ -444,7 +450,11 @@ export const OnlineLeafletMap: React.FC<OnlineLeafletMapProps> = ({
     if (!mapReady || !map || !L || !group) return;
 
     group.clearLayers();
-    if (!showRoute) return;
+    if (!showRoute || !playerCoords) {
+      onRouteState({ loading: false, error: null });
+      onRouteComputed(null);
+      return;
+    }
 
     let cancelled = false;
     onRouteState({ loading: true, error: null });
@@ -452,7 +462,7 @@ export const OnlineLeafletMap: React.FC<OnlineLeafletMapProps> = ({
     const profile = travelMode === 'WALKING' ? 'foot' : 'driving';
     const strokeColor =
       travelMode === 'WALKING' ? '#FFB800' : travelMode === 'TWO_WHEELER' ? '#8B5CF6' : '#10B981';
-    const url = `https://router.project-osrm.org/route/v1/${profile}/${effectiveCoords.lng},${effectiveCoords.lat};${selectedLocation.coords.lng},${selectedLocation.coords.lat}?overview=full&geometries=geojson&steps=true`;
+    const url = `https://router.project-osrm.org/route/v1/${profile}/${playerCoords.lng},${playerCoords.lat};${selectedLocation.coords.lng},${selectedLocation.coords.lat}?overview=full&geometries=geojson&steps=true`;
 
     fetch(url, { signal: AbortSignal.timeout(7000) })
       .then((res) => (res.ok ? res.json() : Promise.reject(new Error(`HTTP ${res.status}`))))
@@ -501,7 +511,7 @@ export const OnlineLeafletMap: React.FC<OnlineLeafletMapProps> = ({
           });
 
           const distMeters = Math.round(
-            primary.distance ?? calculateDistanceMeters(effectiveCoords, selectedLocation.coords)
+            primary.distance ?? calculateDistanceMeters(playerCoords, selectedLocation.coords)
           );
           const durMins = Math.max(
             1,
@@ -524,10 +534,10 @@ export const OnlineLeafletMap: React.FC<OnlineLeafletMapProps> = ({
       )
       .catch(() => {
         if (cancelled) return;
-        const directDist = calculateDistanceMeters(effectiveCoords, selectedLocation.coords);
+        const directDist = calculateDistanceMeters(playerCoords, selectedLocation.coords);
         const directLine = L.polyline(
           [
-            [effectiveCoords.lat, effectiveCoords.lng],
+            [playerCoords.lat, playerCoords.lng],
             [selectedLocation.coords.lat, selectedLocation.coords.lng],
           ],
           {
@@ -562,8 +572,8 @@ export const OnlineLeafletMap: React.FC<OnlineLeafletMapProps> = ({
     mapReady,
     showRoute,
     travelMode,
-    effectiveCoords.lat,
-    effectiveCoords.lng,
+    playerCoords?.lat,
+    playerCoords?.lng,
     selectedLocation.coords.lat,
     selectedLocation.coords.lng,
     onRouteComputed,

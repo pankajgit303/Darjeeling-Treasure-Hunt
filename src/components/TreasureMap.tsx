@@ -28,6 +28,7 @@ import {
   Maximize2,
   Mountain,
   Navigation,
+  RefreshCw,
   Route as RouteIcon,
   Satellite,
   Search,
@@ -36,7 +37,7 @@ import {
   TrainFront,
   X,
 } from 'lucide-react';
-import { DARJEELING_CENTER, DARJEELING_LOCATIONS } from '../data/darjeelingLocations';
+import { DARJEELING_LOCATIONS } from '../data/darjeelingLocations';
 import { useQuestStore } from '../store/questStore';
 import { Coordinates, DestinationLocation } from '../types/quest';
 import { calculateDistanceMeters, formatDistance } from '../utils/questLogic';
@@ -186,6 +187,16 @@ function toLatLng(coords: Coordinates | LatLngPoint): LatLngPoint {
   return { lat: Number(coords.lat), lng: Number(coords.lng) };
 }
 
+function formatGpsAccuracy(accuracyMeters?: number): string {
+  if (typeof accuracyMeters !== 'number' || !Number.isFinite(accuracyMeters) || accuracyMeters <= 0) {
+    return 'GPS';
+  }
+  if (accuracyMeters >= 1000) {
+    return `±${(accuracyMeters / 1000).toFixed(1)} km (network)`;
+  }
+  return `±${Math.round(accuracyMeters)}m GPS`;
+}
+
 function isQuotaError(err: unknown): boolean {
   const raw =
     err instanceof Error
@@ -212,14 +223,14 @@ function triggerQuotaNoticeIfNeeded(err: unknown): void {
 interface MapViewportControllerProps {
   locations: DestinationLocation[];
   selectedLocation: DestinationLocation;
-  effectiveCoords: LatLngPoint;
+  playerCoords: LatLngPoint | null;
   cameraCommand: CameraCommand | null;
 }
 
 const MapViewportController: React.FC<MapViewportControllerProps> = ({
   locations,
   selectedLocation,
-  effectiveCoords,
+  playerCoords,
   cameraCommand,
 }) => {
   const map = useMap();
@@ -249,21 +260,25 @@ const MapViewportController: React.FC<MapViewportControllerProps> = ({
         map.panTo(toLatLng(selectedLocation.coords));
         map.setZoom(15);
       } else if (cameraCommand.type === 'explorer') {
-        map.panTo(effectiveCoords);
-        map.setZoom(15);
+        if (playerCoords) {
+          map.panTo(playerCoords);
+          map.setZoom(15);
+        }
       } else if (cameraCommand.type === 'point' && cameraCommand.point) {
         map.panTo(cameraCommand.point);
         map.setZoom(16);
       } else if (cameraCommand.type === 'fit-all' && coreLib?.LatLngBounds) {
         const bounds = new coreLib.LatLngBounds();
         locations.forEach((loc) => bounds.extend(toLatLng(loc.coords)));
-        bounds.extend(effectiveCoords);
+        if (playerCoords) {
+          bounds.extend(playerCoords);
+        }
         map.fitBounds(bounds as unknown as Parameters<typeof map.fitBounds>[0], 56);
       }
     } catch {
       // Ignore imperative map errors if Maps instance is tearing down
     }
-  }, [map, coreLib, cameraCommand, locations, selectedLocation.coords, effectiveCoords]);
+  }, [map, coreLib, cameraCommand, locations, selectedLocation.coords, playerCoords]);
 
   return null;
 };
@@ -778,7 +793,7 @@ interface MapsInnerProps {
   selectedLocation: DestinationLocation;
   unlockedIds: Set<string>;
   revealedIds: Set<string>;
-  effectiveCoords: LatLngPoint;
+  playerCoords: LatLngPoint | null;
   showRoute: boolean;
   travelMode: TravelModeOption;
   mapType: MapLayerOption;
@@ -802,7 +817,7 @@ const MapsInner: React.FC<MapsInnerProps> = ({
   selectedLocation,
   unlockedIds,
   revealedIds,
-  effectiveCoords,
+  playerCoords,
   showRoute,
   travelMode,
   mapType,
@@ -864,7 +879,7 @@ const MapsInner: React.FC<MapsInnerProps> = ({
     <GoogleMap
       defaultCenter={toLatLng(selectedLocation.coords)}
       defaultZoom={13}
-      mapId="DEMO_MAP_ID"
+      mapId={(import.meta.env.VITE_GOOGLE_MAPS_MAP_ID as string | undefined) || 'DEMO_MAP_ID'}
       mapTypeId={mapType}
       gestureHandling="greedy"
       disableDefaultUI={false}
@@ -876,7 +891,7 @@ const MapsInner: React.FC<MapsInnerProps> = ({
       <MapViewportController
         locations={locations}
         selectedLocation={selectedLocation}
-        effectiveCoords={effectiveCoords}
+        playerCoords={playerCoords}
         cameraCommand={cameraCommand}
       />
 
@@ -908,29 +923,31 @@ const MapsInner: React.FC<MapsInnerProps> = ({
         />
       )}
 
-      {/* Live Explorer Position Marker */}
-      <AdvancedMarker
-        ref={explorerMarkerRef}
-        position={effectiveCoords}
-        zIndex={1200}
-        title="Your Explorer Position"
-        onClick={() => {
-          setInfoLoc(null);
-          setInfoPin(null);
-          setExplorerInfoOpen(true);
-        }}
-      >
-        <div className="flex items-center justify-center w-8 h-8 rounded-full bg-[#8B5CF6] border-2 border-[#F5F1E8] shadow-lg text-[#F5F1E8] cursor-pointer">
-          <Navigation className="w-4 h-4" />
-        </div>
-      </AdvancedMarker>
+      {/* Live Explorer Position Marker (only rendered with genuine live GPS coordinates) */}
+      {playerCoords && (
+        <AdvancedMarker
+          ref={explorerMarkerRef}
+          position={playerCoords}
+          zIndex={1200}
+          title="Your Live GPS Position"
+          onClick={() => {
+            setInfoLoc(null);
+            setInfoPin(null);
+            setExplorerInfoOpen(true);
+          }}
+        >
+          <div className="flex items-center justify-center w-8 h-8 rounded-full bg-[#8B5CF6] border-2 border-[#F5F1E8] shadow-lg text-[#F5F1E8] cursor-pointer">
+            <Navigation className="w-4 h-4" />
+          </div>
+        </AdvancedMarker>
+      )}
 
       {(unlockedIds.has(selectedLocation.id) || revealedIds.has(selectedLocation.id)) && (
         <PlaceLookupHelper selectedLocation={selectedLocation} onPlaceLoaded={onPlaceLoaded} />
       )}
 
       <NearbyPlacesBridge
-        center={effectiveCoords}
+        center={playerCoords || toLatLng(selectedLocation.coords)}
         category={nearbyCategory}
         searchQuery={searchQuery}
         onSuggestionsChanged={onSuggestionsChanged}
@@ -938,9 +955,9 @@ const MapsInner: React.FC<MapsInnerProps> = ({
         onSearchPinSelected={onSearchPinSelected}
       />
 
-      {showRoute && (
+      {showRoute && playerCoords && (
         <RouteOverlay
-          origin={effectiveCoords}
+          origin={playerCoords}
           destination={toLatLng(selectedLocation.coords)}
           travelMode={travelMode}
           onRouteState={onRouteState}
@@ -988,15 +1005,15 @@ const MapsInner: React.FC<MapsInnerProps> = ({
         </InfoWindow>
       )}
 
-      {explorerInfoOpen && explorerMarker && (
+      {explorerInfoOpen && explorerMarker && playerCoords && (
         <InfoWindow anchor={explorerMarker} onCloseClick={() => setExplorerInfoOpen(false)}>
           <div className="p-1.5 text-[#030712] max-w-[220px]">
-            <p className="font-bold text-sm">Your Explorer Position</p>
+            <p className="font-bold text-sm">Your Live GPS Position</p>
             <p className="text-xs text-slate-600 mt-0.5 font-mono">
-              {effectiveCoords.lat.toFixed(4)}° N, {effectiveCoords.lng.toFixed(4)}° E
+              {playerCoords.lat.toFixed(4)}° N, {playerCoords.lng.toFixed(4)}° E
             </p>
             <p className="text-xs text-violet-700 font-medium mt-1">
-              {formatDistance(calculateDistanceMeters(effectiveCoords, selectedLocation.coords))} from selected target
+              {formatDistance(calculateDistanceMeters(playerCoords, selectedLocation.coords))} from selected target
             </p>
           </div>
         </InfoWindow>
@@ -1046,6 +1063,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
     gpsError,
     liveConditions,
     setPlayerCoords,
+    refreshLiveConditions,
   } = useQuestStore();
 
   const [mapType, setMapType] = useState<MapLayerOption>('terrain');
@@ -1073,7 +1091,10 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
   const [leafletFailed, setLeafletFailed] = useState(false);
   const [mapRetryNonce, setMapRetryNonce] = useState(0);
   const mapViewportRef = useRef<HTMLDivElement | null>(null);
-  const [locationConsentGiven, setLocationConsentGiven] = useState(false);
+  const manualGpsStoppedRef = useRef(false);
+  const [locationConsentGiven, setLocationConsentGiven] = useState(() => Boolean(playerCoords));
+  const [gpsUpdatedAt, setGpsUpdatedAt] = useState<number | null>(null);
+  const [refreshingWeather, setRefreshingWeather] = useState(false);
   const [explorePanelOpen, setExplorePanelOpen] = useState(false);
   const [nearbyCategory, setNearbyCategory] = useState<NearbyCategory>(null);
   const [nearbyPins, setNearbyPins] = useState<NearbyPlacePin[]>([]);
@@ -1119,12 +1140,22 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
     }
   }, [selectedLocation.id, isSelectedRevealed]);
 
-  const effectiveCoords = useMemo<LatLngPoint>(
-    () => toLatLng(playerCoords || DARJEELING_CENTER),
+  const liveGpsCoords = useMemo<LatLngPoint | null>(
+    () => (playerCoords ? toLatLng(playerCoords) : null),
     [playerCoords]
   );
-  const directDistance = calculateDistanceMeters(effectiveCoords, selectedLocation.coords);
+  const directDistance = useMemo<number | null>(
+    () => (liveGpsCoords ? calculateDistanceMeters(liveGpsCoords, selectedLocation.coords) : null),
+    [liveGpsCoords, selectedLocation.coords]
+  );
   const selectedPlaceInfo = isSelectedRevealed ? placeDetailsById[selectedLocation.id] || null : null;
+
+  useEffect(() => {
+    if (!liveGpsCoords) {
+      setRouteSummary(null);
+      setRouteState({ loading: false, error: null });
+    }
+  }, [liveGpsCoords]);
 
   useEffect(() => {
     if (quotaExceeded || (typeof window !== 'undefined' && window.__gmpFallbackReason)) {
@@ -1181,35 +1212,83 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
     };
   }, []);
 
+  // Automatically enable real-time GPS stream when browser permission is already granted
+  useEffect(() => {
+    if (
+      manualGpsStoppedRef.current ||
+      locationConsentGiven ||
+      typeof navigator === 'undefined' ||
+      !navigator.geolocation ||
+      !navigator.permissions?.query
+    ) {
+      return;
+    }
+    let active = true;
+    void navigator.permissions
+      .query({ name: 'geolocation' })
+      .then((perm) => {
+        if (active && perm.state === 'granted' && !manualGpsStoppedRef.current) {
+          setLocationConsentGiven(true);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [locationConsentGiven]);
+
   useEffect(() => {
     if (!locationConsentGiven || typeof navigator === 'undefined' || !navigator.geolocation) return;
-    const watchId = navigator.geolocation.watchPosition(
-      (pos) => {
-        setPlayerCoords(
-          {
-            lat: pos.coords.latitude,
-            lng: pos.coords.longitude,
-            accuracyMeters: Math.round(pos.coords.accuracy),
-          },
-          null
-        );
-      },
-      (err) => {
-        setPlayerCoords(
-          null,
-          err.code === err.PERMISSION_DENIED
-            ? 'Location permission declined. Allow GPS access in your browser site settings to verify checkpoints on-site.'
-            : 'GPS signal weak or unavailable indoors. Move near an open sky view and retry Enable Live GPS.'
-        );
-      },
-      { enableHighAccuracy: true, maximumAge: 10_000, timeout: 10_000 }
-    );
+    const onFix = (pos: GeolocationPosition) => {
+      setPlayerCoords(
+        {
+          lat: pos.coords.latitude,
+          lng: pos.coords.longitude,
+          accuracyMeters: Math.round(pos.coords.accuracy),
+        },
+        null
+      );
+      setGpsUpdatedAt(Date.now());
+    };
+    const onErr = (err: GeolocationPositionError) => {
+      setPlayerCoords(
+        null,
+        err.code === err.PERMISSION_DENIED
+          ? 'Location permission declined. Allow GPS access in your browser site settings to verify checkpoints on-site.'
+          : 'GPS signal weak or unavailable indoors. Move near an open sky view and retry Enable Live GPS.'
+      );
+    };
+    const opts: PositionOptions = { enableHighAccuracy: true, maximumAge: 0, timeout: 10_000 };
+    navigator.geolocation.getCurrentPosition(onFix, onErr, opts);
+    const watchId = navigator.geolocation.watchPosition(onFix, onErr, opts);
     return () => navigator.geolocation.clearWatch(watchId);
   }, [locationConsentGiven, setPlayerCoords]);
 
+  // Keep live meteorological telemetry fresh using real player or original checkpoint coordinates
+  const weatherTargetLat = Number((liveGpsCoords?.lat ?? selectedLocation.coords.lat).toFixed(2));
+  const weatherTargetLng = Number((liveGpsCoords?.lng ?? selectedLocation.coords.lng).toFixed(2));
+  useEffect(() => {
+    void refreshLiveConditions({ lat: weatherTargetLat, lng: weatherTargetLng });
+    const intervalId = window.setInterval(() => {
+      void refreshLiveConditions({ lat: weatherTargetLat, lng: weatherTargetLng }, true);
+    }, 60_000);
+    return () => window.clearInterval(intervalId);
+  }, [weatherTargetLat, weatherTargetLng, refreshLiveConditions]);
+
+  const handleRefreshConditions = async () => {
+    setRefreshingWeather(true);
+    try {
+      await refreshLiveConditions(liveGpsCoords || selectedLocation.coords, true);
+    } finally {
+      setRefreshingWeather(false);
+    }
+  };
+
   const handleToggleGps = () => {
     if (locationConsentGiven) {
+      manualGpsStoppedRef.current = true;
       setLocationConsentGiven(false);
+      setGpsUpdatedAt(null);
       setPlayerCoords(null, null);
       return;
     }
@@ -1217,6 +1296,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
       setPlayerCoords(null, 'Geolocation is unsupported in this browser.');
       return;
     }
+    manualGpsStoppedRef.current = false;
     setLocationConsentGiven(true);
   };
 
@@ -1275,15 +1355,18 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
     setMapType((prev) => (prev === 'terrain' ? 'hybrid' : prev === 'hybrid' ? 'roadmap' : 'terrain'));
   };
 
-  const googleMapsDirectionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${selectedLocation.coords.lat},${selectedLocation.coords.lng}&travelmode=${travelMode === 'TWO_WHEELER' ? 'two-wheeler' : travelMode.toLowerCase()}`;
+  const googleMapsDirectionsUrl = `https://www.google.com/maps/dir/?api=1${
+    liveGpsCoords ? `&origin=${liveGpsCoords.lat},${liveGpsCoords.lng}` : ''
+  }&destination=${selectedLocation.coords.lat},${selectedLocation.coords.lng}&travelmode=${travelMode === 'TWO_WHEELER' ? 'two-wheeler' : travelMode.toLowerCase()}`;
 
+  const svgExplorerPoint = liveGpsCoords || selectedLocation.coords;
   const explorerSvgX = Math.max(
     36,
-    Math.min(764, ((effectiveCoords.lng - 88.228) / (88.29 - 88.228)) * 700 + 50)
+    Math.min(764, ((svgExplorerPoint.lng - 88.228) / (88.29 - 88.228)) * 700 + 50)
   );
   const explorerSvgY = Math.max(
     28,
-    Math.min(392, (1 - (effectiveCoords.lat - 26.99) / (27.055 - 26.99)) * 340 + 35)
+    Math.min(392, (1 - (svgExplorerPoint.lat - 26.99) / (27.055 - 26.99)) * 340 + 35)
   );
   const targetSvgX = ((selectedLocation.coords.lng - 88.228) / (88.29 - 88.228)) * 700 + 50;
   const targetSvgY = (1 - (selectedLocation.coords.lat - 26.99) / (27.055 - 26.99)) * 340 + 35;
@@ -1342,7 +1425,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
           strokeDasharray="8 6"
         />
 
-        {showRoute && (
+        {showRoute && liveGpsCoords && (
           <line
             x1={explorerSvgX}
             y1={explorerSvgY}
@@ -1405,13 +1488,15 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
           );
         })}
 
-        {/* Explorer Position Indicator */}
-        <g transform={`translate(${explorerSvgX}, ${explorerSvgY})`}>
-          <circle r="10" fill="#8B5CF6" stroke="#F5F1E8" strokeWidth="2" />
-          <text y="-14" textAnchor="middle" fontSize="9" fontWeight="700" fill="#C4B5FD">
-            You
-          </text>
-        </g>
+        {/* Explorer Position Indicator (only when genuine live GPS fix exists) */}
+        {liveGpsCoords && (
+          <g transform={`translate(${explorerSvgX}, ${explorerSvgY})`}>
+            <circle r="10" fill="#8B5CF6" stroke="#F5F1E8" strokeWidth="2" />
+            <text y="-14" textAnchor="middle" fontSize="9" fontWeight="700" fill="#C4B5FD">
+              You
+            </text>
+          </g>
+        )}
       </svg>
 
       <div className="flex items-center justify-between text-xs text-[#F5F1E8]/80">
@@ -1437,7 +1522,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
         selectedLocation={selectedLocation}
         unlockedIds={unlockedIds}
         revealedIds={revealedIds}
-        effectiveCoords={effectiveCoords}
+        playerCoords={liveGpsCoords}
         showRoute={showRoute}
         travelMode={travelMode}
         mapType={mapType}
@@ -1481,16 +1566,31 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
           <div className="flex flex-wrap items-center gap-3">
             <span className="inline-flex items-center gap-1.5 font-semibold text-[#FFB800]">
               <CloudSun className="w-3.5 h-3.5" />
-              Darjeeling Live: {liveConditions.temperatureC}°C · {liveConditions.conditionLabel}
+              Live Open-Meteo: {liveConditions.temperatureC}°C · {liveConditions.conditionLabel}
             </span>
             <span className="text-[#F5F1E8]/75 font-mono-tabular">
               Visibility {liveConditions.visibilityKm} km · Wind {liveConditions.windKmh} km/h
             </span>
           </div>
-          <span className="inline-flex items-center gap-1 text-[#10B981] font-mono-tabular">
-            <Sunrise className="w-3.5 h-3.5" />
-            Sunrise {liveConditions.sunriseLocal} IST
-          </span>
+          <div className="flex items-center gap-3">
+            <span className="inline-flex items-center gap-1 text-[#10B981] font-mono-tabular">
+              <Sunrise className="w-3.5 h-3.5" />
+              Sunrise {liveConditions.sunriseLocal} IST
+            </span>
+            <button
+              type="button"
+              onClick={() => void handleRefreshConditions()}
+              disabled={refreshingWeather}
+              title={`Last synced ${new Date(liveConditions.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
+              className="inline-flex items-center gap-1 text-[11px] text-[#F5F1E8]/80 hover:text-[#FFB800] font-mono-tabular disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3 h-3 ${refreshingWeather ? 'animate-spin' : ''}`} />
+              {new Date(liveConditions.fetchedAt).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+              })}
+            </button>
+          </div>
         </div>
       )}
 
@@ -1504,8 +1604,36 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
             </h3>
             <p className="text-xs text-[#102E2A]/75 dark:text-[#F5F1E8]/65 font-mono-tabular">
               {isSelectedRevealed
-                ? `Target: ${displaySelectedName} · ${playerCoords ? formatDistance(directDistance) + ' away' : 'Enable GPS for live distance'}${playerCoords?.accuracyMeters ? ` · ±${playerCoords.accuracyMeters}m` : ''}`
-                : `Target: Mystery #${selectedLocation.order} · Solve clue to reveal map & route`}
+                ? `Target: ${displaySelectedName} (${selectedLocation.coords.lat.toFixed(4)}°N, ${selectedLocation.coords.lng.toFixed(4)}°E) · ${
+                    liveGpsCoords && directDistance !== null
+                      ? `${
+                          routeSummary && !routeSummary.fallbackDirect
+                            ? `${formatDistance(routeSummary.distanceMeters)} road (${formatDistance(directDistance)} direct)`
+                            : `${formatDistance(directDistance)} direct`
+                        } · You: ${liveGpsCoords.lat.toFixed(4)}°N, ${liveGpsCoords.lng.toFixed(4)}°E (${formatGpsAccuracy(playerCoords?.accuracyMeters)})`
+                      : 'Live GPS off — enable for exact real-time distance'
+                  }${
+                    liveGpsCoords && gpsUpdatedAt
+                      ? ` · ${new Date(gpsUpdatedAt).toLocaleTimeString([], {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          second: '2-digit',
+                        })}`
+                      : ''
+                  }`
+                : `Target: Mystery #${selectedLocation.order} · ${
+                    liveGpsCoords && directDistance !== null
+                      ? `${formatDistance(directDistance)} direct · You: ${liveGpsCoords.lat.toFixed(4)}°N, ${liveGpsCoords.lng.toFixed(4)}°E (${formatGpsAccuracy(playerCoords?.accuracyMeters)})${
+                          gpsUpdatedAt
+                            ? ` · ${new Date(gpsUpdatedAt).toLocaleTimeString([], {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                                second: '2-digit',
+                              })}`
+                            : ''
+                        }`
+                      : 'Enable Live GPS for exact distance · Solve clue to reveal map'
+                  }`}
             </p>
           </div>
         </div>
@@ -1724,11 +1852,17 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
               </button>
               <button
                 type="button"
-                onClick={() => issueCameraCommand('explorer')}
+                onClick={() => {
+                  if (!liveGpsCoords) {
+                    handleToggleGps();
+                  } else {
+                    issueCameraCommand('explorer');
+                  }
+                }}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#8B5CF6]/40 text-[#8B5CF6] font-medium hover:bg-[#8B5CF6]/10"
               >
                 <Navigation className="w-3 h-3" />
-                My Position
+                {liveGpsCoords ? 'My Position' : 'Locate Me'}
               </button>
             </div>
           </div>
@@ -1746,10 +1880,18 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
             {gpsError
               ? gpsError
               : !isSelectedRevealed
-                ? `Live GPS locked (±${playerCoords?.accuracyMeters ?? 0}m) · Decode Mystery #${selectedLocation.order} to reveal map & distance.`
-                : directDistance <= effectiveRadiusMeters
+                ? `Live GPS locked (${formatGpsAccuracy(playerCoords?.accuracyMeters)}) · ${
+                    directDistance !== null ? `${formatDistance(directDistance)} direct to Mystery #${selectedLocation.order}` : `Mystery #${selectedLocation.order}`
+                  } · Decode clue to reveal map.`
+                : directDistance !== null && directDistance <= effectiveRadiusMeters
                   ? `Live GPS inside 100m geofence (${directDistance}m from ${displaySelectedName}). Photo attachment unlocked!`
-                  : `Live GPS locked · ${formatDistance(directDistance)} from ${displaySelectedName} (within ${effectiveRadiusMeters}m unlocks photo verification).`}
+                  : `Live GPS locked (${formatGpsAccuracy(playerCoords?.accuracyMeters)}) · ${
+                      routeSummary && !routeSummary.fallbackDirect
+                        ? `${formatDistance(routeSummary.distanceMeters)} road (${directDistance !== null ? formatDistance(directDistance) : '--'} direct)`
+                        : directDistance !== null
+                          ? `${formatDistance(directDistance)} direct`
+                          : '--'
+                    } from ${displaySelectedName} (within ${effectiveRadiusMeters}m unlocks photo verification).`}
           </span>
         </div>
       )}
@@ -1780,7 +1922,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
             >
               <LocateFixed className="w-4 h-4" />
               {playerCoords
-                ? `Live GPS Ready (±${playerCoords.accuracyMeters ?? 0}m)`
+                ? `Live GPS Ready (${formatGpsAccuracy(playerCoords.accuracyMeters)})`
                 : 'Enable Live GPS Tracker'}
             </button>
           </div>
@@ -1803,7 +1945,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                   selectedLocation={selectedLocation}
                   unlockedIds={unlockedIds}
                   revealedIds={revealedIds}
-                  effectiveCoords={effectiveCoords}
+                  playerCoords={liveGpsCoords}
                   showRoute={showRoute}
                   travelMode={travelMode}
                   mapType={mapType}
@@ -1832,25 +1974,44 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
       </div>
 
       {/* Route Status / Expandable Turn-by-Turn Steps */}
-      {showRoute && (routeState.loading || routeState.error || (routeSummary && routeSummary.steps.length > 0)) && (
+      {showRoute &&
+        isSelectedRevealed &&
+        (!liveGpsCoords ||
+          routeState.loading ||
+          routeState.error ||
+          (routeSummary && routeSummary.steps.length > 0)) && (
         <div className="px-4 py-2.5 bg-[#102E2A]/6 dark:bg-white/[0.03] border-t border-[#102E2A]/15 dark:border-white/10 text-xs space-y-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[#030712]/80 dark:text-[#F5F1E8]/80">
-              {routeState.loading
-                ? 'Calculating mountain route...'
-                : routeState.error
-                  ? routeState.error
-                  : `${routeSummary?.steps.length ?? 0} route steps computed`}
+              {!liveGpsCoords
+                ? 'Enable Live GPS to compute a real-time route from your current coordinates.'
+                : routeState.loading
+                  ? 'Calculating real-time mountain route...'
+                  : routeState.error
+                    ? routeState.error
+                    : `${routeSummary?.steps.length ?? 0} route steps computed`}
             </span>
-            {routeSummary && routeSummary.steps.length > 0 && (
+            {!liveGpsCoords ? (
               <button
                 type="button"
-                onClick={() => setStepsExpanded((prev) => !prev)}
-                className="inline-flex items-center gap-1 text-[#FFB800] font-semibold hover:underline"
+                onClick={handleToggleGps}
+                className="inline-flex items-center gap-1 text-[#10B981] font-semibold hover:underline"
               >
-                {stepsExpanded ? 'Hide Steps' : 'View Turn-by-Turn Steps'}
-                {stepsExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                <LocateFixed className="w-3.5 h-3.5" />
+                Enable Live GPS
               </button>
+            ) : (
+              routeSummary &&
+              routeSummary.steps.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setStepsExpanded((prev) => !prev)}
+                  className="inline-flex items-center gap-1 text-[#FFB800] font-semibold hover:underline"
+                >
+                  {stepsExpanded ? 'Hide Steps' : 'View Turn-by-Turn Steps'}
+                  {stepsExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+              )
             )}
           </div>
           {stepsExpanded && routeSummary && routeSummary.steps.length > 0 && (

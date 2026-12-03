@@ -4,6 +4,7 @@ import {
   DARJEELING_LOCATIONS,
   INITIAL_DAILY_CHALLENGES,
   INITIAL_EVENTS,
+  LEGACY_DEFAULT_COORDS_BY_ID,
 } from '../data/darjeelingLocations';
 import {
   clearCustomLocationsInFirestore,
@@ -92,6 +93,7 @@ interface QuestStoreState {
   setQuestBotOpen: (open: boolean) => void;
   setLiveConditions: (conditions: LiveWeatherConditions | null) => void;
   hydrateWorldData: () => Promise<void>;
+  refreshLiveConditions: (coords?: Coordinates | null, fresh?: boolean) => Promise<void>;
   refreshSuspiciousLogs: () => Promise<void>;
 
   setAuthenticatedPlayer: (profile: PlayerProfile) => void;
@@ -155,10 +157,22 @@ function normalizeLocationsList(locs: DestinationLocation[]): DestinationLocatio
   const defaultMap = new Map(DARJEELING_LOCATIONS.map((d) => [d.id, d]));
   return locs.map((loc) => {
     const def = defaultMap.get(loc.id);
+    const legacyCoords = LEGACY_DEFAULT_COORDS_BY_ID[loc.id];
     const rawRiddles = loc.defaultRiddles as unknown as Record<string, string> | undefined;
     const normalizedDiff = normalizeDifficulty(loc.difficulty);
+    const isLegacyCoords =
+      Boolean(def && legacyCoords) &&
+      (!loc.coords ||
+        (Math.abs(Number(loc.coords.lat) - legacyCoords!.lat) < 0.0002 &&
+          Math.abs(Number(loc.coords.lng) - legacyCoords!.lng) < 0.0002));
+    const hasLegacyToken = Boolean(def && loc.qrSecretToken?.startsWith('DQ26-'));
+
     return {
       ...loc,
+      coords: isLegacyCoords && def ? def.coords : loc.coords,
+      stampCode: hasLegacyToken && def ? def.stampCode : loc.stampCode,
+      qrSecretToken: hasLegacyToken && def ? def.qrSecretToken : loc.qrSecretToken,
+      defaultHints: hasLegacyToken && def ? def.defaultHints : loc.defaultHints,
       difficulty: normalizedDiff,
       checkpointRadiusMeters: def
         ? 100
@@ -292,6 +306,31 @@ export const useQuestStore = create<QuestStoreState>()(
 
         if (Object.keys(patch).length > 0) {
           set(patch);
+        }
+      },
+
+      refreshLiveConditions: async (coords, fresh = false) => {
+        try {
+          const state = get();
+          const selectedLoc = state.locations.find((l) => l.id === state.selectedLocationId);
+          const target = coords || state.playerCoords || selectedLoc?.coords;
+          const params = new URLSearchParams();
+          if (target) {
+            params.set('lat', String(target.lat));
+            params.set('lng', String(target.lng));
+          }
+          if (fresh) {
+            params.set('fresh', '1');
+          }
+          const qs = params.toString();
+          const res = await fetch(`/api/darjeeling/conditions${qs ? `?${qs}` : ''}`);
+          if (!res.ok) return;
+          const condRes = (await res.json()) as LiveWeatherConditions | null;
+          if (condRes && typeof condRes.temperatureC === 'number') {
+            set({ liveConditions: condRes });
+          }
+        } catch {
+          // Keep last valid liveConditions when offline
         }
       },
 
@@ -923,7 +962,7 @@ export const useQuestStore = create<QuestStoreState>()(
     }),
     {
       name: 'darjeeling-quest-state-v1',
-      version: 5,
+      version: 6,
       migrate: (persistedState: unknown) => {
         if (!persistedState || typeof persistedState !== 'object') return persistedState;
         const state = persistedState as Record<string, unknown>;
@@ -968,12 +1007,12 @@ export const useQuestStore = create<QuestStoreState>()(
         const rawLocations = Array.isArray(state.locations)
           ? (state.locations as DestinationLocation[])
           : [];
-        const defaultIds = new Set(DARJEELING_LOCATIONS.map((d) => d.id));
-        const customLocations = rawLocations.filter((l) => !defaultIds.has(l.id));
-        const upgradedLocations = [
-          ...DARJEELING_LOCATIONS,
-          ...normalizeLocationsList(customLocations),
-        ].sort((a, b) => a.order - b.order);
+        const normalizedExisting = normalizeLocationsList(rawLocations);
+        const existingIds = new Set(normalizedExisting.map((l) => l.id));
+        const missingDefaults = DARJEELING_LOCATIONS.filter((d) => !existingIds.has(d.id));
+        const upgradedLocations = [...normalizedExisting, ...missingDefaults].sort(
+          (a, b) => a.order - b.order
+        );
 
         return {
           ...state,

@@ -1,6 +1,10 @@
 import fs from 'fs';
 import path from 'path';
-import { DARJEELING_LOCATIONS, INITIAL_EVENTS } from '../src/data/darjeelingLocations.js';
+import {
+  DARJEELING_LOCATIONS,
+  INITIAL_EVENTS,
+  LEGACY_DEFAULT_COORDS_BY_ID,
+} from '../src/data/darjeelingLocations.js';
 import {
   DestinationLocation,
   FestivalEvent,
@@ -106,9 +110,22 @@ export function createInitialWorldState(): PersistedWorldState {
 
 function normalizePersistedLocation(loc: DestinationLocation): DestinationLocation {
   const fallback = DARJEELING_LOCATIONS.find((d) => d.id === loc.id);
+  const legacyCoords = LEGACY_DEFAULT_COORDS_BY_ID[loc.id];
   const rawRiddles = loc.defaultRiddles as unknown as Record<string, string> | undefined;
+  const isLegacyCoords =
+    Boolean(fallback && legacyCoords) &&
+    (!loc.coords ||
+      (Math.abs(Number(loc.coords.lat) - legacyCoords!.lat) < 0.0002 &&
+        Math.abs(Number(loc.coords.lng) - legacyCoords!.lng) < 0.0002));
+  const hasLegacyToken = Boolean(fallback && loc.qrSecretToken?.startsWith('DQ26-'));
+
   return {
     ...loc,
+    coords: isLegacyCoords && fallback ? fallback.coords : loc.coords,
+    stampCode: hasLegacyToken && fallback ? fallback.stampCode : loc.stampCode,
+    qrSecretToken: hasLegacyToken && fallback ? fallback.qrSecretToken : loc.qrSecretToken,
+    defaultHints:
+      hasLegacyToken && fallback ? fallback.defaultHints : loc.defaultHints,
     difficulty: normalizeDifficulty(loc.difficulty),
     checkpointRadiusMeters: fallback
       ? 100
@@ -130,12 +147,16 @@ export class WorldDataStore {
   constructor(filePath = DATA_FILE, persistEnabled = true) {
     this.filePath = filePath;
     this.persistEnabled = persistEnabled;
-    this.state = this.load();
+    const { state, needsSave } = this.load();
+    this.state = state;
+    if (needsSave) {
+      this.save();
+    }
   }
 
-  private load(): PersistedWorldState {
+  private load(): { state: PersistedWorldState; needsSave: boolean } {
     if (!this.persistEnabled) {
-      return createInitialWorldState();
+      return { state: createInitialWorldState(), needsSave: false };
     }
     try {
       if (fs.existsSync(this.filePath)) {
@@ -143,6 +164,7 @@ export class WorldDataStore {
         const parsed = JSON.parse(raw) as Partial<PersistedWorldState>;
         const defaultIds = new Set(DARJEELING_LOCATIONS.map((d) => d.id));
         let locations: DestinationLocation[] = [...DARJEELING_LOCATIONS];
+        let needsSave = false;
 
         if (Array.isArray(parsed.locations) && parsed.locations.length > 0) {
           const allOldDefaults =
@@ -150,28 +172,34 @@ export class WorldDataStore {
             parsed.locations.every((l) => defaultIds.has(l.id));
           if (!allOldDefaults) {
             locations = parsed.locations.map(normalizePersistedLocation);
+            needsSave = JSON.stringify(locations) !== JSON.stringify(parsed.locations);
+          } else {
+            needsSave = true;
           }
         }
 
         return {
-          locations,
-          events:
-            Array.isArray(parsed.events) && parsed.events.length > 0
-              ? parsed.events
-              : [...INITIAL_EVENTS],
-          leaderboard: Array.isArray(parsed.leaderboard) ? parsed.leaderboard : [],
-          teams: Array.isArray(parsed.teams) ? parsed.teams : [],
-          submissions: Array.isArray(parsed.submissions) ? parsed.submissions : [],
-          claimedCheckpoints:
-            parsed.claimedCheckpoints && typeof parsed.claimedCheckpoints === 'object'
-              ? parsed.claimedCheckpoints
-              : {},
+          state: {
+            locations,
+            events:
+              Array.isArray(parsed.events) && parsed.events.length > 0
+                ? parsed.events
+                : [...INITIAL_EVENTS],
+            leaderboard: Array.isArray(parsed.leaderboard) ? parsed.leaderboard : [],
+            teams: Array.isArray(parsed.teams) ? parsed.teams : [],
+            submissions: Array.isArray(parsed.submissions) ? parsed.submissions : [],
+            claimedCheckpoints:
+              parsed.claimedCheckpoints && typeof parsed.claimedCheckpoints === 'object'
+                ? parsed.claimedCheckpoints
+                : {},
+          },
+          needsSave,
         };
       }
     } catch {
       // Fall back cleanly if file is unreadable or corrupt
     }
-    return createInitialWorldState();
+    return { state: createInitialWorldState(), needsSave: false };
   }
 
   private save(): void {

@@ -89,11 +89,12 @@ const weatherCache = new Map<string, { expiresAt: number; data: DarjeelingCondit
 async function fetchLiveDarjeelingConditions(
   lat = 27.0225,
   lng = 88.2555,
-  timeoutMs = 6000
+  timeoutMs = 6000,
+  forceFresh = false
 ): Promise<DarjeelingConditions> {
   const key = `${lat.toFixed(2)},${lng.toFixed(2)}`;
   const cached = weatherCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) {
+  if (!forceFresh && cached && cached.expiresAt > Date.now()) {
     return cached.data;
   }
 
@@ -143,14 +144,14 @@ async function fetchLiveDarjeelingConditions(
     visibilityKm: Math.round(((c.visibility ?? 12000) / 1000) * 10) / 10,
     weatherCode,
     conditionLabel: describeWmoWeatherCode(weatherCode),
-    sunriseLocal: sunriseRaw.includes('T') ? sunriseRaw.split('T')[1] : '05:55',
-    sunsetLocal: sunsetRaw.includes('T') ? sunsetRaw.split('T')[1] : '17:05',
+    sunriseLocal: sunriseRaw.includes('T') ? sunriseRaw.split('T')[1] : '--:--',
+    sunsetLocal: sunsetRaw.includes('T') ? sunsetRaw.split('T')[1] : '--:--',
     fetchedAt: new Date().toISOString(),
     source: 'open-meteo',
   };
 
   weatherCache.set(key, {
-    expiresAt: Date.now() + 10 * 60_000,
+    expiresAt: Date.now() + 60_000,
     data: conditions,
   });
 
@@ -177,7 +178,8 @@ export function createApiApp(): express.Express {
     try {
       const lat = Number(req.query.lat) || 27.0225;
       const lng = Number(req.query.lng) || 88.2555;
-      const conditions = await fetchLiveDarjeelingConditions(lat, lng);
+      const forceFresh = req.query.fresh === '1' || req.query.fresh === 'true';
+      const conditions = await fetchLiveDarjeelingConditions(lat, lng, 6000, forceFresh);
       res.json(conditions);
     } catch (err) {
       res.status(503).json({

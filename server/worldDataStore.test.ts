@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { describeWmoWeatherCode, WorldDataStore } from './worldDataStore';
@@ -100,4 +101,51 @@ test('describeWmoWeatherCode maps mountain weather codes cleanly', () => {
   assert.equal(describeWmoWeatherCode(0), 'Clear Himalayan Sky');
   assert.equal(describeWmoWeatherCode(45), 'Dense Valley Fog');
   assert.equal(describeWmoWeatherCode(63), 'Hill Rain');
+});
+
+test('WorldDataStore upgrades legacy default coordinates to exact OSM coordinates while preserving custom edits', async () => {
+  const { DARJEELING_LOCATIONS } = await import('../src/data/darjeelingLocations');
+  const tmpPath = `/tmp/world-migrate-test-${Date.now()}.json`;
+  const persistedLocations = DARJEELING_LOCATIONS.map((loc) => {
+    if (loc.id === 'ghum-railway-station') {
+      return {
+        ...loc,
+        coords: { lat: 27.0079, lng: 88.2435 },
+        stampCode: 'DHR-2258-GHUM',
+        qrSecretToken: 'DQ26-GHUM-STATION',
+      };
+    }
+    if (loc.id === 'batasia-loop') {
+      return {
+        ...loc,
+        name: 'Batasia Loop Custom',
+        coords: { lat: 27.0205, lng: 88.2505 },
+      };
+    }
+    return loc;
+  });
+
+  fs.writeFileSync(
+    tmpPath,
+    JSON.stringify({
+      locations: persistedLocations,
+      events: [],
+      leaderboard: [],
+      teams: [],
+      submissions: [],
+      claimedCheckpoints: {},
+    }),
+    'utf-8'
+  );
+
+  try {
+    const store = new WorldDataStore(tmpPath, true);
+    const ghum = store.getLocations().find((l) => l.id === 'ghum-railway-station');
+    const batasia = store.getLocations().find((l) => l.id === 'batasia-loop');
+    assert.deepEqual(ghum?.coords, { lat: 27.0084, lng: 88.2536 });
+    assert.equal(ghum?.stampCode, 'CLD-01-2258M');
+    assert.deepEqual(batasia?.coords, { lat: 27.0205, lng: 88.2505 });
+  } finally {
+    fs.unlinkSync(tmpPath);
+  }
 });
