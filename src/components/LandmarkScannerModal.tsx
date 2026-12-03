@@ -238,8 +238,17 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
           }).catch(() => {});
           let shownToken = token.trim();
           try {
-            const parsed = JSON.parse(shownToken) as { qrToken?: string };
-            if (parsed && typeof parsed.qrToken === 'string') shownToken = parsed.qrToken;
+            let parsed: unknown = JSON.parse(shownToken);
+            if (typeof parsed === 'string') {
+              parsed = JSON.parse(parsed);
+            }
+            if (parsed && typeof parsed === 'object') {
+              const obj = parsed as Record<string, unknown>;
+              const extracted = [obj.qrToken, obj.qrSecretToken, obj.token].find(
+                (v): v is string => typeof v === 'string' && v.trim().length > 0
+              );
+              if (extracted) shownToken = extracted.trim();
+            }
           } catch {
             // plain-text QR
           }
@@ -270,7 +279,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
         const code = jsQR(imageData.data, imageData.width, imageData.height, {
-          inversionAttempts: 'dontInvert',
+          inversionAttempts: 'attemptBoth',
         });
         if (code && code.data) {
           setQrDetectedToken(code.data);

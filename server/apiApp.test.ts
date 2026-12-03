@@ -76,6 +76,50 @@ test('createApiApp and Vercel api/index handler serve 20 mysteries and enforce 1
       });
       assert.equal(noGpsVerifyRes.status, 400);
 
+      // Canonical Ghum Station plaque QR should work inside 100m and return 403 outside 100m
+      const ghumQrFarRes = await fetch(`${baseUrl}/api/index?__vercel_path=checkpoints/verify-gps`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          locationId: 'ghum-railway-station',
+          qrToken: '{"locationId":"ghum-railway-station","qrToken":"CLD26-GHUM-STATION"}',
+          playerCoords: { lat: 27.05, lng: 88.26 },
+        }),
+      });
+      assert.equal(ghumQrFarRes.status, 403);
+      const ghumQrFarJson = (await ghumQrFarRes.json()) as { verified: boolean; error?: string };
+      assert.equal(ghumQrFarJson.verified, false);
+      assert.match(ghumQrFarJson.error || '', /QR matched, but your GPS is/i);
+
+      const ghumQrNearRes = await fetch(`${baseUrl}/api/index?__vercel_path=checkpoints/verify-gps`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          locationId: 'ghum-railway-station',
+          qrToken: '{"locationId":"ghum-railway-station","qrToken":"CLD26-GHUM-STATION"}',
+          playerCoords: { lat: 27.0084, lng: 88.2536 },
+        }),
+      });
+      assert.equal(ghumQrNearRes.status, 200);
+      const ghumQrNearJson = (await ghumQrNearRes.json()) as { verified: boolean; method: string };
+      assert.equal(ghumQrNearJson.verified, true);
+      assert.equal(ghumQrNearJson.method, 'qr');
+
+      // Invalid QR token must fail with 400 even when inside 100m
+      const badQrNearRes = await fetch(`${baseUrl}/api/index?__vercel_path=checkpoints/verify-gps`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          locationId: 'ghum-railway-station',
+          qrToken: 'CLD26-NOT-REAL',
+          playerCoords: { lat: 27.0084, lng: 88.2536 },
+        }),
+      });
+      assert.equal(badQrNearRes.status, 400);
+      const badQrNearJson = (await badQrNearRes.json()) as { verified: boolean; error?: string };
+      assert.equal(badQrNearJson.verified, false);
+      assert.ok(badQrNearJson.error);
+
       // Outside 100m geofence must reject photo scan with 403
       const outside100mScanRes = await fetch(`${baseUrl}/api/index?__vercel_path=landmarks/scan`, {
         method: 'POST',
