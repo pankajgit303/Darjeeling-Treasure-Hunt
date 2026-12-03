@@ -1,8 +1,24 @@
 export type AdventureMode = 'Solo Adventure' | 'Team Adventure' | 'Expedition Challenge';
-export type DifficultyLevel = 'Beginner' | 'Explorer' | 'Legendary';
+export type DifficultyLevel = 'Easy' | 'Hard' | 'Extreme';
 export type LanguageCode = 'en' | 'bn' | 'hi' | 'ne';
 export type ThemeMode = 'dark' | 'light';
 export type AppView = 'home' | 'dashboard' | 'quest' | 'passport' | 'leaderboard' | 'admin';
+
+export type LogicCategory = 'Puzzle' | 'Brain Teaser' | 'Logical Reasoning';
+
+export interface LogicChallenge {
+  id: string;
+  title: string;
+  category: LogicCategory;
+  prompt: string;
+  inputType: 'choice' | 'text';
+  choices?: string[];
+  correctAnswer: string;
+  acceptedAliases?: string[];
+  hint: string;
+  explanation: string;
+  xpReward: number;
+}
 
 export interface Coordinates {
   lat: number;
@@ -105,6 +121,7 @@ export interface FestivalEvent {
 export interface LeaderboardEntry {
   uid: string;
   username: string;
+  avatarUrl?: string;
   xp: number;
   level: number;
   stampsCount: number;

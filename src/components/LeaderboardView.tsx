@@ -13,7 +13,7 @@ export const LeaderboardView: React.FC = () => {
     setSyncing(true);
     try {
       const [serverRes, firestoreRows] = await Promise.allSettled([
-        fetch('/api/leaderboard').then((r) => (r.ok ? r.json() : null)),
+        fetch('/api/leaderboard?limit=10').then((r) => (r.ok ? r.json() : null)),
         fetchLeaderboardFromFirestore(),
       ]);
 
@@ -40,7 +40,7 @@ export const LeaderboardView: React.FC = () => {
     void loadCloud();
   }, []);
 
-  const mergedRows = (() => {
+  const topTenRows = (() => {
     const byUid: Record<string, LeaderboardEntry> = {};
     leaderboard.forEach((e) => {
       byUid[e.uid] = e;
@@ -50,12 +50,29 @@ export const LeaderboardView: React.FC = () => {
       byUid[e.uid] = {
         ...existing,
         ...e,
+        avatarUrl: e.avatarUrl || existing?.avatarUrl,
         xp: Math.max(existing?.xp ?? 0, e.xp),
         stampsCount: Math.max(existing?.stampsCount ?? 0, e.stampsCount),
         isCurrentUser: player?.uid === e.uid,
       };
     });
-    return Object.values(byUid).sort((a, b) => b.xp - a.xp);
+    if (player && (player.xp > 0 || byUid[player.uid])) {
+      const existing = byUid[player.uid];
+      byUid[player.uid] = {
+        uid: player.uid,
+        username: player.username,
+        avatarUrl: player.avatarUrl || existing?.avatarUrl,
+        xp: Math.max(existing?.xp ?? 0, player.xp),
+        level: Math.max(existing?.level ?? 1, player.level),
+        stampsCount: existing?.stampsCount ?? 0,
+        mode: player.adventureMode,
+        teamName: player.teamName,
+        isCurrentUser: true,
+      };
+    }
+    return Object.values(byUid)
+      .sort((a, b) => b.xp - a.xp || b.stampsCount - a.stampsCount)
+      .slice(0, 10);
   })();
 
   return (
@@ -63,11 +80,11 @@ export const LeaderboardView: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <p className="text-xs font-semibold uppercase tracking-widest text-[#FFB800]">
-            Live Expedition Standings
+            CLOUDSPIRE – DARJEELING · Top 10 Standings
           </p>
           <h1 className="font-display text-2xl sm:text-3xl font-bold mt-1 flex items-center gap-2">
             <Trophy className="w-7 h-7 text-[#FFB800]" />
-            Himalayan Explorer Leaderboard
+            Top 10 Explorer Rankings
           </h1>
         </div>
 
@@ -90,24 +107,24 @@ export const LeaderboardView: React.FC = () => {
               Your Squad: <strong>{team.name}</strong> ({team.code})
             </span>
           </div>
-          <span className="font-mono-tabular font-bold text-[#FFB800]">{team.totalXp} Team XP</span>
+          <span className="font-mono-tabular font-bold text-[#FFB800]">{team.totalXp} Team Credits</span>
         </div>
       )}
 
       <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] overflow-x-auto">
-        {mergedRows.length === 0 ? (
+        {topTenRows.length === 0 ? (
           <div className="p-10 text-center space-y-3">
-            <p className="font-display text-lg font-bold">No verified explorers on the board yet</p>
+            <p className="font-display text-lg font-bold">No verified explorers ranked yet</p>
             <p className="text-xs text-[#030712]/70 dark:text-[#F5F1E8]/70 max-w-md mx-auto">
-              Every rank shown here comes from real explorers who unlock Darjeeling checkpoints. Claim
-              your first stamp to set the pace.
+              Rankings update automatically from verified mystery credits and logic challenges.
+              Verify your first Darjeeling destination to claim #1!
             </p>
             <button
               type="button"
               onClick={() => setActiveView('quest')}
               className="px-4 py-2 rounded-xl bg-[#FFB800] text-[#030712] text-xs font-bold hover:bg-[#e5a600]"
             >
-              Start First Checkpoint
+              Solve First Mystery
             </button>
           </div>
         ) : (
@@ -117,14 +134,15 @@ export const LeaderboardView: React.FC = () => {
                 <th className="py-3.5 px-4">Rank</th>
                 <th className="py-3.5 px-4">Explorer</th>
                 <th className="py-3.5 px-4">Mode / Team</th>
-                <th className="py-3.5 px-4 text-right">Stamps</th>
+                <th className="py-3.5 px-4 text-right">Mysteries</th>
                 <th className="py-3.5 px-4 text-right">Level</th>
-                <th className="py-3.5 px-4 text-right">Total XP</th>
+                <th className="py-3.5 px-4 text-right">Credits</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#102E2A]/10 dark:divide-white/10">
-              {mergedRows.map((entry, idx) => {
+              {topTenRows.map((entry, idx) => {
                 const isMe = entry.isCurrentUser || entry.uid === player?.uid;
+                const initials = entry.username.trim().slice(0, 2).toUpperCase() || 'EX';
                 return (
                   <tr
                     key={entry.uid}
@@ -132,7 +150,22 @@ export const LeaderboardView: React.FC = () => {
                   >
                     <td className="py-3.5 px-4 font-mono-tabular text-[#FFB800]">#{idx + 1}</td>
                     <td className="py-3.5 px-4">
-                      {entry.username} {isMe ? '(You)' : ''}
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-8 h-8 rounded-full bg-[#102E2A] text-[#FFB800] border border-[#FFB800]/45 overflow-hidden flex items-center justify-center text-xs font-bold shrink-0">
+                          {entry.avatarUrl ? (
+                            <img
+                              src={entry.avatarUrl}
+                              alt={entry.username}
+                              className="w-full h-full object-cover"
+                            />
+                          ) : (
+                            initials
+                          )}
+                        </span>
+                        <span className="truncate">
+                          {entry.username} {isMe ? '(You)' : ''}
+                        </span>
+                      </div>
                     </td>
                     <td className="py-3.5 px-4 text-xs text-[#030712]/70 dark:text-[#F5F1E8]/70">
                       {entry.teamName ? `${entry.teamName} · ` : ''}

@@ -23,6 +23,7 @@ import {
   Footprints,
   Layers,
   LocateFixed,
+  Lock,
   MapPin,
   Maximize2,
   Mountain,
@@ -776,6 +777,7 @@ interface MapsInnerProps {
   locations: DestinationLocation[];
   selectedLocation: DestinationLocation;
   unlockedIds: Set<string>;
+  revealedIds: Set<string>;
   effectiveCoords: LatLngPoint;
   showRoute: boolean;
   travelMode: TravelModeOption;
@@ -799,6 +801,7 @@ const MapsInner: React.FC<MapsInnerProps> = ({
   locations,
   selectedLocation,
   unlockedIds,
+  revealedIds,
   effectiveCoords,
   showRoute,
   travelMode,
@@ -879,7 +882,7 @@ const MapsInner: React.FC<MapsInnerProps> = ({
 
       <CheckpointGeofenceCircle
         center={toLatLng(selectedLocation.coords)}
-        radiusMeters={selectedLocation.checkpointRadiusMeters}
+        radiusMeters={Math.min(100, selectedLocation.checkpointRadiusMeters || 100)}
         unlocked={unlockedIds.has(selectedLocation.id)}
       />
 
@@ -887,7 +890,7 @@ const MapsInner: React.FC<MapsInnerProps> = ({
         <CheckpointMarker
           key={loc.id}
           location={loc}
-          unlocked={unlockedIds.has(loc.id)}
+          unlocked={revealedIds.has(loc.id) || unlockedIds.has(loc.id)}
           selected={loc.id === selectedLocation.id}
           onSelect={handleMarkerClick}
         />
@@ -922,7 +925,7 @@ const MapsInner: React.FC<MapsInnerProps> = ({
         </div>
       </AdvancedMarker>
 
-      {unlockedIds.has(selectedLocation.id) && (
+      {(unlockedIds.has(selectedLocation.id) || revealedIds.has(selectedLocation.id)) && (
         <PlaceLookupHelper selectedLocation={selectedLocation} onPlaceLoaded={onPlaceLoaded} />
       )}
 
@@ -949,15 +952,17 @@ const MapsInner: React.FC<MapsInnerProps> = ({
         <InfoWindow anchor={infoMarker} onCloseClick={() => setInfoLoc(null)}>
           <div className="p-1.5 text-[#030712] max-w-[230px]">
             <p className="font-bold text-sm">
-              {unlockedIds.has(infoLoc.id) ? infoLoc.name : `Mystery Checkpoint #${infoLoc.order}`}
+              {revealedIds.has(infoLoc.id) || unlockedIds.has(infoLoc.id)
+                ? infoLoc.name
+                : `Mystery #${infoLoc.order}`}
             </p>
             <p className="text-xs text-slate-600 mt-0.5">
               {unlockedIds.has(infoLoc.id)
                 ? infoLoc.subtitle
-                : 'Solve the riddle & submit a location photo to reveal'}
+                : 'Reach within 100m & verify photo to complete'}
             </p>
             <p className="text-xs font-medium text-emerald-700 mt-1">
-              {infoLoc.elevationMeters} m · +{infoLoc.baseXp} XP · {infoLoc.checkpointRadiusMeters}m zone
+              {infoLoc.elevationMeters} m · +{infoLoc.baseXp} Credits · 100m zone
             </p>
           </div>
         </InfoWindow>
@@ -1089,18 +1094,37 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
     [safeLocations, selectedLocationId]
   );
   const unlockedIds = useMemo(() => new Set(stamps.map((s) => s.locationId)), [stamps]);
+  const revealedIds = useMemo(
+    () => new Set([...stamps.map((s) => s.locationId), ...solvedRiddleIds]),
+    [stamps, solvedRiddleIds]
+  );
+  const revealedLocations = useMemo(
+    () => safeLocations.filter((l) => revealedIds.has(l.id)),
+    [safeLocations, revealedIds]
+  );
   const isSelectedUnlocked = unlockedIds.has(selectedLocation.id);
   const isSelectedRiddleSolved = solvedRiddleIds.includes(selectedLocation.id);
-  const displaySelectedName = isSelectedUnlocked
+  const isSelectedRevealed = isSelectedUnlocked || isSelectedRiddleSolved;
+  const effectiveRadiusMeters = Math.min(100, selectedLocation.checkpointRadiusMeters || 100);
+  const displaySelectedName = isSelectedRevealed
     ? selectedLocation.name
-    : `Mystery Checkpoint #${selectedLocation.order}`;
+    : `Mystery #${selectedLocation.order}`;
+
+  useEffect(() => {
+    if (isSelectedRevealed) {
+      setShowRoute(true);
+    } else {
+      setShowRoute(false);
+      setRouteSummary(null);
+    }
+  }, [selectedLocation.id, isSelectedRevealed]);
 
   const effectiveCoords = useMemo<LatLngPoint>(
     () => toLatLng(playerCoords || DARJEELING_CENTER),
     [playerCoords]
   );
   const directDistance = calculateDistanceMeters(effectiveCoords, selectedLocation.coords);
-  const selectedPlaceInfo = isSelectedUnlocked ? placeDetailsById[selectedLocation.id] || null : null;
+  const selectedPlaceInfo = isSelectedRevealed ? placeDetailsById[selectedLocation.id] || null : null;
 
   useEffect(() => {
     if (quotaExceeded || (typeof window !== 'undefined' && window.__gmpFallbackReason)) {
@@ -1341,7 +1365,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
           strokeDasharray="4 3"
         />
 
-        {safeLocations.map((loc) => {
+        {revealedLocations.map((loc) => {
           const x = ((loc.coords.lng - 88.228) / (88.29 - 88.228)) * 700 + 50;
           const y = (1 - (loc.coords.lat - 26.99) / (27.055 - 26.99)) * 340 + 35;
           const isSelected = loc.id === selectedLocation.id;
@@ -1375,9 +1399,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                 fill="#F5F1E8"
                 opacity="0.9"
               >
-                {isUnlocked
-                  ? loc.name.split(' ').slice(0, 2).join(' ')
-                  : `Mystery #${loc.order}`}
+                {loc.name.split(' ').slice(0, 2).join(' ')}
               </text>
             </g>
           );
@@ -1393,15 +1415,17 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
       </svg>
 
       <div className="flex items-center justify-between text-xs text-[#F5F1E8]/80">
-        <span>Click any numbered checkpoint pin to focus its riddle and geofence zone.</span>
-        <a
-          href={googleMapsDirectionsUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-[#FFB800] underline font-medium"
-        >
-          Open Directions
-        </a>
+        <span>Click any unlocked destination pin to check its 100m geofence zone.</span>
+        {isSelectedRevealed && (
+          <a
+            href={googleMapsDirectionsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-[#FFB800] underline font-medium"
+          >
+            Open Directions
+          </a>
+        )}
       </div>
     </div>
   );
@@ -1409,9 +1433,10 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
   const onlineLeafletMap = (
     <div className="relative w-full h-full">
       <OnlineLeafletMap
-        locations={safeLocations}
+        locations={revealedLocations}
         selectedLocation={selectedLocation}
         unlockedIds={unlockedIds}
+        revealedIds={revealedIds}
         effectiveCoords={effectiveCoords}
         showRoute={showRoute}
         travelMode={travelMode}
@@ -1475,11 +1500,12 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
           <Compass className="w-5 h-5 text-[#FFB800]" />
           <div>
             <h3 className="text-sm font-semibold text-[#030712] dark:text-[#F5F1E8]">
-              Darjeeling Expedition Map
+              CLOUDSPIRE Expedition Map
             </h3>
             <p className="text-xs text-[#102E2A]/75 dark:text-[#F5F1E8]/65 font-mono-tabular">
-              Target: {displaySelectedName} · {formatDistance(directDistance)} away
-              {playerCoords?.accuracyMeters ? ` · GPS ±${playerCoords.accuracyMeters}m` : ''}
+              {isSelectedRevealed
+                ? `Target: ${displaySelectedName} · ${playerCoords ? formatDistance(directDistance) + ' away' : 'Enable GPS for live distance'}${playerCoords?.accuracyMeters ? ` · ±${playerCoords.accuracyMeters}m` : ''}`
+                : `Target: Mystery #${selectedLocation.order} · Solve clue to reveal map & route`}
             </p>
           </div>
         </div>
@@ -1498,132 +1524,136 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
             {playerCoords ? 'GPS Locked (Stop)' : locationConsentGiven ? 'GPS Active (Stop)' : 'Enable Live GPS'}
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setShowRoute((prev) => {
-                if (prev) {
-                  setRouteSummary(null);
-                  setRouteState({ loading: false, error: null });
-                  setStepsExpanded(false);
-                }
-                return !prev;
-              });
-            }}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
-              showRoute
-                ? 'bg-[#FFB800] text-[#030712] border-[#FFB800]'
-                : 'border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10'
-            }`}
-          >
-            <RouteIcon className="w-3.5 h-3.5" />
-            {showRoute ? 'Hide Route' : 'Show Route'}
-          </button>
-
-          {showRoute && (
-            <div className="inline-flex rounded-lg border border-[#102E2A]/20 dark:border-white/15 overflow-hidden text-xs">
-              <button
-                type="button"
-                onClick={() => setTravelMode('WALKING')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 font-medium ${
-                  travelMode === 'WALKING'
-                    ? 'bg-[#102E2A] text-[#F5F1E8]'
-                    : 'hover:bg-black/5 dark:hover:bg-white/5'
-                }`}
-              >
-                <Footprints className="w-3.5 h-3.5" />
-                Walk
-              </button>
-              <button
-                type="button"
-                onClick={() => setTravelMode('TWO_WHEELER')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 font-medium ${
-                  travelMode === 'TWO_WHEELER'
-                    ? 'bg-[#102E2A] text-[#F5F1E8]'
-                    : 'hover:bg-black/5 dark:hover:bg-white/5'
-                }`}
-              >
-                <Bike className="w-3.5 h-3.5" />
-                2-Whl
-              </button>
-              <button
-                type="button"
-                onClick={() => setTravelMode('DRIVING')}
-                className={`inline-flex items-center gap-1 px-2.5 py-1.5 font-medium ${
-                  travelMode === 'DRIVING'
-                    ? 'bg-[#102E2A] text-[#F5F1E8]'
-                    : 'hover:bg-black/5 dark:hover:bg-white/5'
-                }`}
-              >
-                <Car className="w-3.5 h-3.5" />
-                Drive
-              </button>
-            </div>
-          )}
-
-          {!showOfflineSvgMap && (
+          {isSelectedRevealed && (
             <>
               <button
                 type="button"
-                onClick={cycleMapType}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10 transition-colors whitespace-nowrap shrink-0"
-              >
-                {mapType === 'terrain' ? (
-                  <>
-                    <Mountain className="w-3.5 h-3.5 text-[#10B981]" />
-                    Terrain
-                  </>
-                ) : mapType === 'hybrid' ? (
-                  <>
-                    <Satellite className="w-3.5 h-3.5 text-[#FFB800]" />
-                    Satellite
-                  </>
-                ) : (
-                  <>
-                    <Layers className="w-3.5 h-3.5" />
-                    Roadmap
-                  </>
-                )}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setExplorePanelOpen((prev) => !prev)}
+                onClick={() => {
+                  setShowRoute((prev) => {
+                    if (prev) {
+                      setRouteSummary(null);
+                      setRouteState({ loading: false, error: null });
+                      setStepsExpanded(false);
+                    }
+                    return !prev;
+                  });
+                }}
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
-                  explorePanelOpen || nearbyCategory || searchedPin
-                    ? 'bg-[#102E2A] text-[#F5F1E8] border-[#102E2A]'
+                  showRoute
+                    ? 'bg-[#FFB800] text-[#030712] border-[#FFB800]'
                     : 'border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10'
                 }`}
               >
-                <Search className="w-3.5 h-3.5 text-[#FFB800]" />
-                Explore Stops
+                <RouteIcon className="w-3.5 h-3.5" />
+                {showRoute ? 'Hide Route' : 'Show Route'}
               </button>
 
-              <button
-                type="button"
-                onClick={() => issueCameraCommand('fit-all')}
-                title="Fit all checkpoints in view"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10 transition-colors whitespace-nowrap shrink-0"
-              >
-                <Maximize2 className="w-3.5 h-3.5" />
-                Fit All
-              </button>
+              {showRoute && (
+                <div className="inline-flex rounded-lg border border-[#102E2A]/20 dark:border-white/15 overflow-hidden text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setTravelMode('WALKING')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 font-medium ${
+                      travelMode === 'WALKING'
+                        ? 'bg-[#102E2A] text-[#F5F1E8]'
+                        : 'hover:bg-black/5 dark:hover:bg-white/5'
+                    }`}
+                  >
+                    <Footprints className="w-3.5 h-3.5" />
+                    Walk
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTravelMode('TWO_WHEELER')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 font-medium ${
+                      travelMode === 'TWO_WHEELER'
+                        ? 'bg-[#102E2A] text-[#F5F1E8]'
+                        : 'hover:bg-black/5 dark:hover:bg-white/5'
+                    }`}
+                  >
+                    <Bike className="w-3.5 h-3.5" />
+                    Bike
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTravelMode('DRIVING')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 font-medium ${
+                      travelMode === 'DRIVING'
+                        ? 'bg-[#102E2A] text-[#F5F1E8]'
+                        : 'hover:bg-black/5 dark:hover:bg-white/5'
+                    }`}
+                  >
+                    <Car className="w-3.5 h-3.5" />
+                    Car
+                  </button>
+                </div>
+              )}
 
-              <button
-                type="button"
-                onClick={() => issueCameraCommand('target')}
-                title="Center on target checkpoint"
-                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10 transition-colors whitespace-nowrap shrink-0"
-              >
-                <Crosshair className="w-3.5 h-3.5 text-[#FFB800]" />
-              </button>
+              {!showOfflineSvgMap && (
+                <>
+                  <button
+                    type="button"
+                    onClick={cycleMapType}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    {mapType === 'terrain' ? (
+                      <>
+                        <Mountain className="w-3.5 h-3.5 text-[#10B981]" />
+                        Terrain
+                      </>
+                    ) : mapType === 'hybrid' ? (
+                      <>
+                        <Satellite className="w-3.5 h-3.5 text-[#FFB800]" />
+                        Satellite
+                      </>
+                    ) : (
+                      <>
+                        <Layers className="w-3.5 h-3.5" />
+                        Roadmap
+                      </>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setExplorePanelOpen((prev) => !prev)}
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors whitespace-nowrap shrink-0 ${
+                      explorePanelOpen || nearbyCategory || searchedPin
+                        ? 'bg-[#102E2A] text-[#F5F1E8] border-[#102E2A]'
+                        : 'border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10'
+                    }`}
+                  >
+                    <Search className="w-3.5 h-3.5 text-[#FFB800]" />
+                    Explore Stops
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => issueCameraCommand('fit-all')}
+                    title="Fit unlocked destinations in view"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Maximize2 className="w-3.5 h-3.5" />
+                    Fit All
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => issueCameraCommand('target')}
+                    title="Center on unlocked destination"
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10 transition-colors whitespace-nowrap shrink-0"
+                  >
+                    <Crosshair className="w-3.5 h-3.5 text-[#FFB800]" />
+                  </button>
+                </>
+              )}
             </>
           )}
         </div>
       </div>
 
       {/* Collapsible Explore Stops & Place Search Drawer */}
-      {!showOfflineSvgMap && explorePanelOpen && (
+      {isSelectedRevealed && !showOfflineSvgMap && explorePanelOpen && (
         <div className="px-4 py-3 text-xs bg-[#F5F1E8]/70 dark:bg-[#081012] border-b border-[#102E2A]/15 dark:border-white/10 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="relative flex-1 min-w-[220px]">
@@ -1678,7 +1708,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                 }`}
               >
                 <Coffee className="w-3.5 h-3.5" />
-                Nearby Tea & Cafes
+                Nearby Tea &amp; Cafes
               </button>
               <button
                 type="button"
@@ -1715,57 +1745,90 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
           <span>
             {gpsError
               ? gpsError
-              : directDistance <= selectedLocation.checkpointRadiusMeters
-                ? `Live GPS inside geofence (${directDistance}m from ${displaySelectedName}). Ready for on-site verification.`
-                : `Live GPS locked · ${formatDistance(directDistance)} from ${displaySelectedName} (requires ≤${selectedLocation.checkpointRadiusMeters}m to unlock).`}
+              : !isSelectedRevealed
+                ? `Live GPS locked (±${playerCoords?.accuracyMeters ?? 0}m) · Decode Mystery #${selectedLocation.order} to reveal map & distance.`
+                : directDistance <= effectiveRadiusMeters
+                  ? `Live GPS inside 100m geofence (${directDistance}m from ${displaySelectedName}). Photo attachment unlocked!`
+                  : `Live GPS locked · ${formatDistance(directDistance)} from ${displaySelectedName} (within ${effectiveRadiusMeters}m unlocks photo verification).`}
           </span>
         </div>
       )}
 
-      {/* Explicit sized Map Viewport */}
+      {/* Explicit sized Map Viewport (Locked until riddle solved) */}
       <div ref={mapViewportRef} className="relative w-full h-[440px] lg:h-[520px] bg-[#0B1416]">
-        <MapsErrorBoundary
-          key={mapRetryNonce}
-          fallback={showOnlineLeafletMap ? onlineLeafletMap : offlineRidgeMap}
-          onError={handleFallbackRequested}
-        >
-          {showGoogleMap ? (
-            <APIProvider
-              apiKey={MAPS_API_KEY}
-              libraries={['marker', 'routes', 'places']}
-              language="en"
-              region="IN"
-              onError={handleFallbackRequested}
+        {!isSelectedRevealed ? (
+          <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-[#102E2A] via-[#0B1819] to-[#030712] text-[#F5F1E8] space-y-4">
+            <div className="w-16 h-16 rounded-2xl bg-[#FFB800]/15 border border-[#FFB800]/45 flex items-center justify-center shadow-lg">
+              <Lock className="w-8 h-8 text-[#FFB800]" />
+            </div>
+            <div className="space-y-2 max-w-md">
+              <p className="text-xs font-semibold uppercase tracking-widest text-[#FFB800]">
+                Mystery #{selectedLocation.order} · Destination &amp; Map Locked
+              </p>
+              <h4 className="font-display text-xl sm:text-2xl font-bold">
+                Decode the Clue to Unlock Map &amp; Route
+              </h4>
+              <p className="text-xs sm:text-sm text-[#F5F1E8]/75 leading-relaxed">
+                Destination names, coordinates, and turn-by-turn routes stay hidden until you solve
+                the mystery clue. Solve it to unlock Bike, Car &amp; Walking navigation.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={handleToggleGps}
+              className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#FFB800] text-[#030712] text-xs font-bold hover:bg-[#e5a600] transition-colors"
             >
-              <MapsInner
-                locations={safeLocations}
-                selectedLocation={selectedLocation}
-                unlockedIds={unlockedIds}
-                effectiveCoords={effectiveCoords}
-                showRoute={showRoute}
-                travelMode={travelMode}
-                mapType={mapType}
-                cameraCommand={cameraCommand}
-                nearbyCategory={nearbyCategory}
-                searchQuery={searchQuery}
-                nearbyPins={nearbyPins}
-                searchedPin={searchedPin}
-                onSelectLocation={selectLocation}
-                onRouteState={setRouteState}
-                onRouteComputed={setRouteSummary}
-                onPlaceLoaded={handlePlaceLoaded}
-                onSuggestionsChanged={setSearchSuggestions}
-                onNearbyPinsLoaded={handleNearbyLoaded}
-                onSearchPinSelected={handleSearchPinSelected}
-                onFallbackRequested={handleFallbackRequested}
-              />
-            </APIProvider>
-          ) : showOnlineLeafletMap ? (
-            onlineLeafletMap
-          ) : (
-            offlineRidgeMap
-          )}
-        </MapsErrorBoundary>
+              <LocateFixed className="w-4 h-4" />
+              {playerCoords
+                ? `Live GPS Ready (±${playerCoords.accuracyMeters ?? 0}m)`
+                : 'Enable Live GPS Tracker'}
+            </button>
+          </div>
+        ) : (
+          <MapsErrorBoundary
+            key={mapRetryNonce}
+            fallback={showOnlineLeafletMap ? onlineLeafletMap : offlineRidgeMap}
+            onError={handleFallbackRequested}
+          >
+            {showGoogleMap ? (
+              <APIProvider
+                apiKey={MAPS_API_KEY}
+                libraries={['marker', 'routes', 'places']}
+                language="en"
+                region="IN"
+                onError={handleFallbackRequested}
+              >
+                <MapsInner
+                  locations={revealedLocations}
+                  selectedLocation={selectedLocation}
+                  unlockedIds={unlockedIds}
+                  revealedIds={revealedIds}
+                  effectiveCoords={effectiveCoords}
+                  showRoute={showRoute}
+                  travelMode={travelMode}
+                  mapType={mapType}
+                  cameraCommand={cameraCommand}
+                  nearbyCategory={nearbyCategory}
+                  searchQuery={searchQuery}
+                  nearbyPins={nearbyPins}
+                  searchedPin={searchedPin}
+                  onSelectLocation={selectLocation}
+                  onRouteState={setRouteState}
+                  onRouteComputed={setRouteSummary}
+                  onPlaceLoaded={handlePlaceLoaded}
+                  onSuggestionsChanged={setSearchSuggestions}
+                  onNearbyPinsLoaded={handleNearbyLoaded}
+                  onSearchPinSelected={handleSearchPinSelected}
+                  onFallbackRequested={handleFallbackRequested}
+                />
+              </APIProvider>
+            ) : showOnlineLeafletMap ? (
+              onlineLeafletMap
+            ) : (
+              offlineRidgeMap
+            )}
+          </MapsErrorBoundary>
+        )}
       </div>
 
       {/* Route Status / Expandable Turn-by-Turn Steps */}
@@ -1837,32 +1900,39 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-[#F5F1E8]/60 dark:bg-[#081012] border-t border-[#102E2A]/15 dark:border-white/10 text-xs">
         <div className="flex flex-wrap items-center gap-4 text-[#030712]/80 dark:text-[#F5F1E8]/80 font-mono-tabular">
           <span>
-            {isSelectedUnlocked || isSelectedRiddleSolved
+            {isSelectedRevealed
               ? `Coords: ${selectedLocation.coords.lat.toFixed(4)}° N, ${selectedLocation.coords.lng.toFixed(4)}° E`
               : 'Coords: Hidden Mystery Zone'}
           </span>
-          <span>Radius: {selectedLocation.checkpointRadiusMeters} m</span>
-          {routeSummary && (
+          <span>Radius: {effectiveRadiusMeters} m</span>
+          {isSelectedRevealed && routeSummary && (
             <span className="text-[#10B981] font-semibold">
               {routeSummary.travelMode === 'WALKING'
                 ? 'Walking'
                 : routeSummary.travelMode === 'TWO_WHEELER'
-                  ? '2-Wheeler'
-                  : 'Driving'}{' '}
+                  ? 'Bike'
+                  : 'Car'}{' '}
               {routeSummary.fallbackDirect ? 'Estimate' : 'Route'}:{' '}
               {formatDistance(routeSummary.distanceMeters)} · ~{routeSummary.durationMinutes} min
             </span>
           )}
         </div>
-        <a
-          href={googleMapsDirectionsUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-1.5 font-semibold text-[#102E2A] dark:text-[#FFB800] hover:underline"
-        >
-          <Navigation className="w-3.5 h-3.5" />
-          {isSelectedUnlocked || isSelectedRiddleSolved ? 'Turn-by-Turn Directions' : 'Navigate to Mystery Zone'}
-        </a>
+        {isSelectedRevealed ? (
+          <a
+            href={googleMapsDirectionsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 font-semibold text-[#102E2A] dark:text-[#FFB800] hover:underline"
+          >
+            <Navigation className="w-3.5 h-3.5" />
+            Turn-by-Turn Directions
+          </a>
+        ) : (
+          <span className="inline-flex items-center gap-1.5 font-semibold text-[#030712]/50 dark:text-[#F5F1E8]/50">
+            <Lock className="w-3.5 h-3.5" />
+            Directions Locked
+          </span>
+        )}
       </div>
     </div>
   );

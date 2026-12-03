@@ -2,7 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowRight,
   Award,
+  Camera,
   CheckCircle2,
+  Coins,
   Compass,
   Copy,
   Flame,
@@ -10,7 +12,6 @@ import {
   MapPin,
   Sparkles,
   Trophy,
-  Upload,
   Users,
 } from 'lucide-react';
 import { motion } from 'motion/react';
@@ -22,7 +23,15 @@ import {
   uploadPlayerAvatar,
 } from '../lib/firebase';
 import { useQuestStore } from '../store/questStore';
-import { computeCompletionPercent, xpThresholdForLevel } from '../utils/questLogic';
+import { AdventureMode, DifficultyLevel } from '../types/quest';
+import {
+  computeCompletionPercent,
+  normalizeDifficulty,
+  xpThresholdForLevel,
+} from '../utils/questLogic';
+
+const MODES: AdventureMode[] = ['Solo Adventure', 'Team Adventure', 'Expedition Challenge'];
+const DIFFICULTIES: DifficultyLevel[] = ['Easy', 'Hard', 'Extreme'];
 
 export const PlayerDashboard: React.FC = () => {
   const {
@@ -39,12 +48,14 @@ export const PlayerDashboard: React.FC = () => {
     setAuthenticatedPlayer,
     selectLocation,
     updateUsernameAndAvatar,
+    updateAdventureSettings,
     createTeam,
     joinTeam,
   } = useQuestStore();
 
   const [editingName, setEditingName] = useState(player?.username || '');
   const [nameSavedNotice, setNameSavedNotice] = useState(false);
+  const [avatarNotice, setAvatarNotice] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [teamTab, setTeamTab] = useState<'create' | 'join'>('create');
   const [teamInput, setTeamInput] = useState('');
   const [teamLoading, setTeamLoading] = useState(false);
@@ -67,10 +78,10 @@ export const PlayerDashboard: React.FC = () => {
         <div className="w-14 h-14 mx-auto rounded-2xl bg-[#102E2A] text-[#FFB800] flex items-center justify-center">
           <Compass className="w-7 h-7" />
         </div>
-        <h1 className="font-display text-3xl font-bold">Explorer Dashboard</h1>
+        <h1 className="font-display text-3xl font-bold">Explorer Profile</h1>
         <p className="text-sm text-[#030712]/75 dark:text-[#F5F1E8]/75 max-w-md mx-auto">
-          Sign in with Google or Email & Password to track real-world XP, daily challenges,
-          squad progress, and your Himalayan Explorer Passport.
+          Sign in with Google or Email &amp; Password to customise your profile photo, track verified
+          credits across all 20 CLOUDSPIRE – DARJEELING mysteries, and unlock all 6 badges.
         </p>
         <div className="flex flex-wrap justify-center gap-3">
           <button
@@ -88,8 +99,10 @@ export const PlayerDashboard: React.FC = () => {
     );
   }
 
+  const normalizedDiff = normalizeDifficulty(player.difficulty);
   const completionPct = computeCompletionPercent(stamps.length, locations.length);
   const unlockedIds = new Set(stamps.map((s) => s.locationId));
+  const earnedBadgesCount = ACHIEVEMENT_BADGES.filter((b) => stamps.length >= b.requiredStamps).length;
   const currentFloor = xpThresholdForLevel(player.level);
   const nextFloor = xpThresholdForLevel(player.level + 1);
   const levelPct = Math.min(
@@ -97,17 +110,29 @@ export const PlayerDashboard: React.FC = () => {
     Math.max(4, Math.round(((player.xp - currentFloor) / Math.max(1, nextFloor - currentFloor)) * 100))
   );
   const rankIdx = leaderboard.findIndex((e) => e.uid === player.uid);
-  const leaderboardRank = rankIdx >= 0 ? `#${rankIdx + 1}` : leaderboard.length > 0 ? `#${leaderboard.length + 1}` : 'Unranked';
+  const leaderboardRank =
+    rankIdx >= 0 ? `#${rankIdx + 1}` : leaderboard.length > 0 ? `#${leaderboard.length + 1}` : 'Unranked';
 
   const handleAvatarUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setAvatarNotice({ type: 'error', text: 'Please select a valid image file (JPG, PNG, or WebP).' });
+      return;
+    }
     setUploading(true);
+    setAvatarNotice(null);
     try {
       const url = await uploadPlayerAvatar(player.uid, file);
       updateUsernameAndAvatar(player.username, url);
-    } catch {
-      // Ignore failed storage upload
+      setAvatarNotice({ type: 'success', text: 'Profile picture updated and saved.' });
+      window.setTimeout(() => setAvatarNotice(null), 3000);
+    } catch (err) {
+      setAvatarNotice({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Unable to upload profile picture right now.',
+      });
     } finally {
       setUploading(false);
     }
@@ -192,9 +217,9 @@ export const PlayerDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* Top Bento Row: Profile + Level Progress + Rank */}
+      {/* Top Bento Row: Profile + Credits/Progress + Standing */}
       <div className="grid lg:grid-cols-12 gap-5">
-        {/* Player Identity Card */}
+        {/* Player Identity & Customisation Card */}
         <div className="lg:col-span-5 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-6 space-y-4">
           <div className="flex items-center gap-4">
             <div className="relative w-16 h-16 rounded-2xl bg-[#102E2A] text-[#FFB800] border border-[#FFB800]/50 overflow-hidden flex items-center justify-center shrink-0 font-display text-2xl font-bold">
@@ -210,7 +235,7 @@ export const PlayerDashboard: React.FC = () => {
             </div>
             <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold text-[#10B981]">
-                {player.adventureMode} · {player.difficulty}
+                {player.adventureMode} · {normalizedDiff}
               </p>
               <h1 className="font-display text-xl font-bold truncate">{player.username}</h1>
               <p className="font-mono-tabular text-xs text-[#030712]/65 dark:text-[#F5F1E8]/65">
@@ -228,30 +253,45 @@ export const PlayerDashboard: React.FC = () => {
               type="button"
               onClick={() => avatarInputRef.current?.click()}
               disabled={uploading}
-              aria-label="Upload profile photo"
-              className="p-2 rounded-lg border border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/10"
+              aria-label="Upload or change profile picture"
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/10 text-xs font-semibold shrink-0 disabled:opacity-60"
             >
-              <Upload className="w-4 h-4 text-[#FFB800]" />
+              <Camera className="w-3.5 h-3.5 text-[#FFB800]" />
+              <span>{uploading ? 'Saving...' : 'Change Photo'}</span>
             </button>
           </div>
+
+          {avatarNotice && (
+            <p
+              className={`text-xs px-3 py-2 rounded-lg ${
+                avatarNotice.type === 'success'
+                  ? 'bg-[#10B981]/15 text-[#10B981]'
+                  : 'bg-red-500/15 text-red-500'
+              }`}
+            >
+              {avatarNotice.text}
+            </p>
+          )}
 
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              updateUsernameAndAvatar(editingName);
+              if (!editingName.trim()) return;
+              updateUsernameAndAvatar(editingName.trim());
               setNameSavedNotice(true);
               setTimeout(() => setNameSavedNotice(false), 2200);
             }}
             className="flex gap-2 items-center"
           >
             <label htmlFor="dashboard-username-input" className="sr-only">
-              Explorer Username
+              Explorer Display Name
             </label>
             <input
               id="dashboard-username-input"
               type="text"
               value={editingName}
               onChange={(e) => setEditingName(e.target.value)}
+              placeholder="Display name"
               className="flex-1 px-3 py-1.5 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent"
             />
             <button
@@ -261,15 +301,62 @@ export const PlayerDashboard: React.FC = () => {
               {nameSavedNotice ? 'Saved!' : 'Save Name'}
             </button>
           </form>
+
+          {/* Profile Adventure Mode & Difficulty Customisation */}
+          <div className="pt-2 border-t border-[#102E2A]/10 dark:border-white/10 space-y-2.5 text-xs">
+            <div>
+              <p className="font-semibold text-[#030712]/70 dark:text-[#F5F1E8]/70 mb-1.5">
+                Preferred Difficulty
+              </p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {DIFFICULTIES.map((diff) => (
+                  <button
+                    key={diff}
+                    type="button"
+                    onClick={() => updateAdventureSettings(player.adventureMode, diff)}
+                    className={`py-1.5 rounded-lg font-semibold border transition-colors ${
+                      normalizedDiff === diff
+                        ? 'bg-[#FFB800] text-[#030712] border-[#FFB800]'
+                        : 'border-[#102E2A]/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5'
+                    }`}
+                  >
+                    {diff}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div>
+              <p className="font-semibold text-[#030712]/70 dark:text-[#F5F1E8]/70 mb-1.5">
+                Expedition Mode
+              </p>
+              <div className="grid grid-cols-3 gap-1.5">
+                {MODES.map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => updateAdventureSettings(m, normalizedDiff)}
+                    className={`py-1.5 px-1 rounded-lg font-semibold border text-[11px] truncate transition-colors ${
+                      player.adventureMode === m
+                        ? 'bg-[#102E2A] text-[#F5F1E8] dark:bg-[#10B981] dark:text-[#030712] border-transparent'
+                        : 'border-[#102E2A]/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5'
+                    }`}
+                  >
+                    {m.replace(' Adventure', '').replace(' Challenge', '')}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
         </div>
 
-        {/* XP & Adventure Completion Bento */}
+        {/* Credits & Progress Bento */}
         <div className="lg:col-span-4 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-[#102E2A] text-[#F5F1E8] p-6 flex flex-col justify-between gap-4">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-xs text-[#F5F1E8]/75">Current Rank & Level</p>
-              <p className="font-display text-2xl font-bold text-[#FFB800]">
-                Level {player.level} · {player.xp} XP
+              <p className="text-xs text-[#F5F1E8]/75">Explorer Credits &amp; Level</p>
+              <p className="font-display text-2xl font-bold text-[#FFB800] flex items-center gap-2 mt-0.5">
+                <Coins className="w-5 h-5" />
+                <span>{player.xp.toLocaleString()} Credits · Lv.{player.level}</span>
               </p>
             </div>
             <div className="flex items-center gap-1.5 text-xs font-mono-tabular text-[#10B981]">
@@ -278,9 +365,24 @@ export const PlayerDashboard: React.FC = () => {
             </div>
           </div>
 
+          <div className="grid grid-cols-2 gap-2.5 text-xs">
+            <div className="rounded-xl bg-white/10 p-3">
+              <p className="text-[#F5F1E8]/70">Mysteries Verified</p>
+              <p className="font-mono-tabular text-lg font-bold text-[#10B981]">
+                {stamps.length}/{locations.length}
+              </p>
+            </div>
+            <div className="rounded-xl bg-white/10 p-3">
+              <p className="text-[#F5F1E8]/70">Badges Earned</p>
+              <p className="font-mono-tabular text-lg font-bold text-[#FFB800]">
+                {earnedBadgesCount}/6
+              </p>
+            </div>
+          </div>
+
           <div className="space-y-1.5">
             <div className="flex justify-between text-xs font-mono-tabular text-[#F5F1E8]/80">
-              <span>Next Level ({nextFloor} XP)</span>
+              <span>Next Level ({nextFloor} Credits)</span>
               <span>{levelPct}%</span>
             </div>
             <div className="w-full h-2.5 rounded-full bg-white/15 overflow-hidden">
@@ -295,7 +397,7 @@ export const PlayerDashboard: React.FC = () => {
 
           <div className="space-y-1.5">
             <div className="flex justify-between text-xs font-mono-tabular text-[#F5F1E8]/80">
-              <span>Darjeeling Trail Completion</span>
+              <span>CLOUDSPIRE Trail Completion</span>
               <span>
                 {stamps.length}/{locations.length} ({completionPct}%)
               </span>
@@ -314,7 +416,7 @@ export const PlayerDashboard: React.FC = () => {
         {/* Leaderboard & Quick Actions Card */}
         <div className="lg:col-span-3 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-6 flex flex-col justify-between gap-4">
           <div>
-            <p className="text-xs text-[#030712]/65 dark:text-[#F5F1E8]/65">Expedition Standing</p>
+            <p className="text-xs text-[#030712]/65 dark:text-[#F5F1E8]/65">Top 10 Standing</p>
             <p className="font-display text-3xl font-bold text-[#FFB800] mt-1">{leaderboardRank}</p>
             <p className="text-xs text-[#030712]/75 dark:text-[#F5F1E8]/75 mt-1">
               {events.filter((e) => e.active).length} active trail bonus events
@@ -327,7 +429,7 @@ export const PlayerDashboard: React.FC = () => {
               className="w-full py-2.5 px-3 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-[#e5a600]"
             >
               <MapPin className="w-3.5 h-3.5" />
-              Continue Active Hunt
+              Solve Mysteries
             </button>
             <button
               type="button"
@@ -335,16 +437,16 @@ export const PlayerDashboard: React.FC = () => {
               className="w-full py-2 px-3 rounded-xl border border-[#102E2A]/20 dark:border-white/15 text-xs font-semibold flex items-center justify-center gap-1.5"
             >
               <Award className="w-3.5 h-3.5 text-[#10B981]" />
-              Open Explorer Passport
+              Badges &amp; Certificate
             </button>
           </div>
         </div>
       </div>
 
-      {/* Second Bento Row: Daily Challenges + Team Adventure + Badges */}
+      {/* Second Bento Row: Daily Challenges + Team Adventure + 6 Achievement Badges */}
       <div className="grid lg:grid-cols-12 gap-5">
         {/* Daily Challenges */}
-        <div className="lg:col-span-5 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-6 space-y-4">
+        <div className="lg:col-span-4 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-6 space-y-4">
           <h2 className="font-display text-lg font-bold flex items-center gap-2">
             <Sparkles className="w-5 h-5 text-[#FFB800]" />
             Daily Challenges
@@ -367,7 +469,7 @@ export const PlayerDashboard: React.FC = () => {
                   <p className="text-[#030712]/70 dark:text-[#F5F1E8]/70 mt-0.5">{ch.description}</p>
                 </div>
                 <span className="font-mono-tabular font-semibold text-[#FFB800] whitespace-nowrap">
-                  +{ch.xpReward} XP
+                  +{ch.xpReward} Credits
                 </span>
               </div>
             ))}
@@ -400,7 +502,7 @@ export const PlayerDashboard: React.FC = () => {
                   </button>
                 </div>
                 <p className="mt-1 text-[#030712]/75 dark:text-[#F5F1E8]/75">
-                  Squad XP: {team.totalXp}
+                  Squad Credits: {team.totalXp}
                 </p>
               </div>
               <p className="font-semibold">Explorers ({team.members.length})</p>
@@ -441,8 +543,8 @@ export const PlayerDashboard: React.FC = () => {
               <form onSubmit={handleTeamSubmit} className="space-y-2.5">
                 <p className="text-[#030712]/75 dark:text-[#F5F1E8]/75 leading-relaxed">
                   {teamTab === 'create'
-                    ? 'Create a squad and share its DARJ invite code with fellow explorers.'
-                    : 'Enter an existing DARJ invite code or squad name to join.'}
+                    ? 'Create a squad and share its invite code with fellow explorers.'
+                    : 'Enter an existing invite code or squad name to join.'}
                 </p>
                 <label htmlFor="team-name-input" className="sr-only">
                   {teamTab === 'create' ? 'Squad Name' : 'Invite Code'}
@@ -452,7 +554,7 @@ export const PlayerDashboard: React.FC = () => {
                   type="text"
                   value={teamInput}
                   onChange={(e) => setTeamInput(e.target.value)}
-                  placeholder={teamTab === 'create' ? 'Enter squad name' : 'Invite code (e.g. DARJ-4812)'}
+                  placeholder={teamTab === 'create' ? 'Enter squad name' : 'Invite code (e.g. CLD-4812)'}
                   className="w-full px-3 py-2 rounded-lg border border-[#102E2A]/20 dark:border-white/15 bg-transparent"
                 />
                 {teamError && <p className="text-[11px] text-red-500">{teamError}</p>}
@@ -472,13 +574,22 @@ export const PlayerDashboard: React.FC = () => {
           )}
         </div>
 
-        {/* Achievement Badges */}
-        <div className="lg:col-span-4 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-6 space-y-4">
-          <h2 className="font-display text-lg font-bold flex items-center gap-2">
-            <Trophy className="w-5 h-5 text-[#FFB800]" />
-            Achievement Badges
-          </h2>
-          <div className="grid grid-cols-1 gap-2">
+        {/* Six Cloudspire Badges */}
+        <div className="lg:col-span-5 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-6 space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-lg font-bold flex items-center gap-2">
+              <Trophy className="w-5 h-5 text-[#FFB800]" />
+              6 Milestone Badges ({earnedBadgesCount}/6)
+            </h2>
+            <button
+              type="button"
+              onClick={() => setActiveView('passport')}
+              className="text-xs font-semibold text-[#10B981] hover:underline"
+            >
+              View Badges &amp; Certificate
+            </button>
+          </div>
+          <div className="grid sm:grid-cols-2 gap-2">
             {ACHIEVEMENT_BADGES.map((badge) => {
               const earned = stamps.length >= badge.requiredStamps;
               return (
@@ -487,16 +598,16 @@ export const PlayerDashboard: React.FC = () => {
                   className={`p-3 rounded-xl border text-xs flex items-center justify-between gap-2 ${
                     earned
                       ? 'bg-[#FFB800]/12 border-[#FFB800]/40'
-                      : 'opacity-65 border-[#102E2A]/10 dark:border-white/10'
+                      : 'opacity-70 border-[#102E2A]/10 dark:border-white/10'
                   }`}
                 >
-                  <div>
-                    <p className="font-semibold">{badge.title}</p>
-                    <p className="text-[11px] text-[#030712]/70 dark:text-[#F5F1E8]/70">
-                      {badge.description}
+                  <div className="min-w-0">
+                    <p className="font-semibold truncate">{badge.title}</p>
+                    <p className="text-[11px] text-[#030712]/70 dark:text-[#F5F1E8]/70 truncate">
+                      {badge.requiredStamps} {badge.requiredStamps === 1 ? 'mystery' : 'mysteries'}
                     </p>
                   </div>
-                  <span className="font-mono-tabular font-semibold whitespace-nowrap">
+                  <span className="font-mono-tabular font-semibold whitespace-nowrap text-[#FFB800]">
                     {earned ? 'Earned' : `${stamps.length}/${badge.requiredStamps}`}
                   </span>
                 </div>
@@ -506,20 +617,22 @@ export const PlayerDashboard: React.FC = () => {
         </div>
       </div>
 
-      {/* Destinations Progress Grid */}
+      {/* 20 Mysteries Progress Grid */}
       <section className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-6 space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="font-display text-lg font-bold">Unlocked & Remaining Checkpoints</h2>
+          <h2 className="font-display text-lg font-bold">
+            20 Darjeeling Mysteries ({stamps.length}/{locations.length} Completed)
+          </h2>
           <button
             type="button"
             onClick={() => setActiveView('quest')}
             className="text-xs font-semibold text-[#10B981] hover:underline"
           >
-            Go to Interactive Map
+            Go to Mysteries &amp; Map
           </button>
         </div>
 
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {locations.map((loc) => {
             const unlocked = unlockedIds.has(loc.id);
             return (
@@ -544,7 +657,9 @@ export const PlayerDashboard: React.FC = () => {
                     {unlocked ? loc.name : `Mystery Checkpoint #${loc.order}`}
                   </p>
                   <p className="text-xs text-[#030712]/65 dark:text-[#F5F1E8]/65 truncate">
-                    {unlocked ? 'Stamp collected' : `${loc.difficulty} · +${loc.baseXp} XP · Photo required`}
+                    {unlocked
+                      ? 'Photo verified · Credited'
+                      : `${normalizeDifficulty(loc.difficulty)} · +${loc.baseXp} Credits`}
                   </p>
                 </div>
                 {unlocked ? (

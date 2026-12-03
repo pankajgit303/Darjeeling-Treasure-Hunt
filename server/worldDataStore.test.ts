@@ -3,55 +3,60 @@ import assert from 'node:assert/strict';
 import { describeWmoWeatherCode, WorldDataStore } from './worldDataStore';
 import { DestinationLocation } from '../src/types/quest';
 
-test('WorldDataStore supports adding and deleting custom checkpoints dynamically', () => {
+test('WorldDataStore seeds 20 mysteries, prevents duplicate claims, and manages custom checkpoints', () => {
   const store = new WorldDataStore('/tmp/unused-world-test.json', false);
   const initialCount = store.getLocations().length;
-  assert.equal(initialCount, 9);
+  assert.equal(initialCount, 20);
+
+  // Duplicate reward claim guard
+  assert.equal(store.hasClaimedCheckpoint('uid-1', 'batasia-loop'), false);
+  store.markClaimedCheckpoint('uid-1', 'batasia-loop');
+  assert.equal(store.hasClaimedCheckpoint('uid-1', 'batasia-loop'), true);
 
   const customLoc: DestinationLocation = {
-    id: 'observatory-hill',
-    order: 10,
-    name: 'Observatory Hill',
-    subtitle: 'Mahakal Sanctuary Crest',
+    id: 'test-ridge-overlook',
+    order: 21,
+    name: 'Test Ridge Overlook',
+    subtitle: 'Mountain Ridge Sanctuary',
     coords: { lat: 27.0467, lng: 88.2662 },
     elevationMeters: 2130,
-    checkpointRadiusMeters: 220,
-    difficulty: 'Explorer',
+    checkpointRadiusMeters: 100,
+    difficulty: 'Hard',
     baseXp: 210,
     artworkVariant: 'monastery',
-    historySummary: 'Sacred hilltop overlooking Chowrasta where Mahakal Temple stands.',
+    historySummary: 'Sacred hilltop overlooking Chowrasta.',
     culturalHighlight: 'Bells and prayer flags line the wooded crest.',
     defaultRiddles: {
-      Beginner: 'Climb above Chowrasta to the sacred hill of Mahakal.',
-      Explorer: 'Ancient cedar steps climb above the Mall to a temple shared by faiths.',
-      Legendary: 'Between Kanchenjunga’s gaze and the Victorian Mall stands the ridge sanctuary.',
+      Easy: 'Climb above Chowrasta to the misty ridge.',
+      Hard: 'Ancient cedar steps climb above the Mall to a temple shared by faiths.',
+      Extreme: 'Between Kanchenjunga’s gaze and the Victorian Mall stands the ridge sanctuary.',
     },
-    defaultHints: ['Directly above Chowrasta.', 'Home to Mahakal Temple.', 'Called Observatory Hill.'],
-    stampCode: 'DQ26-OBSHILL',
-    qrSecretToken: 'DQ26-OBSHILL',
+    defaultHints: ['Directly above Chowrasta.', 'Quiet wooded crest.', 'Look north toward the snow peaks.'],
+    stampCode: 'CLD26-TESTRIDGE',
+    qrSecretToken: 'CLD26-TESTRIDGE',
   };
 
   store.upsertLocation(customLoc);
-  assert.equal(store.getLocations().length, 10);
+  assert.equal(store.getLocations().length, 21);
 
-  const target = store.getLocationTarget('observatory-hill');
+  const target = store.getLocationTarget('test-ridge-overlook');
   assert.ok(target);
-  assert.equal(target.canonicalName, 'Observatory Hill');
-  assert.ok(target.acceptedAliases.includes('observatory hill'));
+  assert.equal(target.canonicalName, 'Test Ridge Overlook');
+  assert.ok(target.acceptedAliases.includes('test ridge overlook'));
 
-  store.deleteLocation('observatory-hill');
-  assert.equal(store.getLocations().length, 9);
-  assert.equal(store.getLocationTarget('observatory-hill'), undefined);
+  store.deleteLocation('test-ridge-overlook');
+  assert.equal(store.getLocations().length, 20);
+  assert.equal(store.getLocationTarget('test-ridge-overlook'), undefined);
 
   store.upsertLocation(customLoc);
-  assert.equal(store.getLocations().length, 10);
+  assert.equal(store.getLocations().length, 21);
   const cleared = store.clearCustomLocations();
-  assert.equal(cleared.length, 9);
-  assert.equal(store.getLocationTarget('observatory-hill'), undefined);
+  assert.equal(cleared.length, 20);
+  assert.equal(store.getLocationTarget('test-ridge-overlook'), undefined);
 
   const replaced = store.replaceLocations([customLoc, ...cleared]);
-  assert.equal(replaced.length, 10);
-  assert.ok(store.getLocationTarget('observatory-hill'));
+  assert.equal(replaced.length, 21);
+  assert.ok(store.getLocationTarget('test-ridge-overlook'));
 });
 
 test('WorldDataStore detects rapid submission bursts and logs flagged entries', () => {
@@ -81,7 +86,7 @@ test('WorldDataStore detects rapid submission bursts and logs flagged entries', 
 test('WorldDataStore creates teams and allows joining by invite code', () => {
   const store = new WorldDataStore('/tmp/unused-team-test.json', false);
   const team = store.createTeam('Kanchenjunga Scouts', 'Asha', 250);
-  assert.match(team.code, /^DARJ-\d{4}$/);
+  assert.match(team.code, /^CLD-\d{4}$/);
   assert.deepEqual(team.members, ['Asha']);
   assert.equal(team.totalXp, 250);
 

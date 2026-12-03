@@ -40,13 +40,13 @@ service cloud.firestore {
         && data.uid == userId
         && isValidId(data.uid)
         && data.username is string && data.username.size() >= 2 && data.username.size() <= 48
-        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 512))
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 24576))
         && data.passportId is string && data.passportId.size() >= 4 && data.passportId.size() <= 40
         && data.xp is int && data.xp >= 0 && data.xp <= 1000000
         && data.level is int && data.level >= 1 && data.level <= 200
         && (!('streakDays' in data) || (data.streakDays is int && data.streakDays >= 0 && data.streakDays <= 3650))
         && data.adventureMode in ['Solo Adventure', 'Team Adventure', 'Expedition Challenge', 'Festival Challenge']
-        && data.difficulty in ['Beginner', 'Explorer', 'Legendary']
+        && data.difficulty in ['Easy', 'Hard', 'Extreme']
         && (!('teamId' in data) || (data.teamId is string && data.teamId.size() <= 128))
         && data.updatedAt == request.time;
     }
@@ -91,18 +91,18 @@ service cloud.firestore {
         && data.lng is number && data.lng >= -180 && data.lng <= 180
         && (!('elevationMeters' in data) || (data.elevationMeters is int && data.elevationMeters >= 0 && data.elevationMeters <= 9000))
         && (!('checkpointRadiusMeters' in data) || (data.checkpointRadiusMeters is int && data.checkpointRadiusMeters >= 20 && data.checkpointRadiusMeters <= 10000))
-        && data.difficulty in ['Beginner', 'Explorer', 'Legendary']
+        && data.difficulty in ['Easy', 'Hard', 'Extreme']
         && data.xpReward is int && data.xpReward >= 10 && data.xpReward <= 5000
         && (!('artworkVariant' in data) || data.artworkVariant in ['station', 'batasia', 'monastery', 'tiger_hill', 'chowrasta', 'tea_estate', 'museum', 'pagoda', 'rock_garden'])
         && data.historySummary is string && data.historySummary.size() <= 2000
         && (!('culturalHighlight' in data) || (data.culturalHighlight is string && data.culturalHighlight.size() <= 500))
         && (!('defaultRiddles' in data) || (
           data.defaultRiddles is map
-          && data.defaultRiddles.keys().hasAll(['Beginner', 'Explorer', 'Legendary'])
-          && data.defaultRiddles.keys().hasOnly(['Beginner', 'Explorer', 'Legendary'])
-          && data.defaultRiddles.Beginner is string && data.defaultRiddles.Beginner.size() <= 1000
-          && data.defaultRiddles.Explorer is string && data.defaultRiddles.Explorer.size() <= 1000
-          && data.defaultRiddles.Legendary is string && data.defaultRiddles.Legendary.size() <= 1000
+          && data.defaultRiddles.keys().hasAll(['Easy', 'Hard', 'Extreme'])
+          && data.defaultRiddles.keys().hasOnly(['Easy', 'Hard', 'Extreme'])
+          && data.defaultRiddles.Easy is string && data.defaultRiddles.Easy.size() <= 1000
+          && data.defaultRiddles.Hard is string && data.defaultRiddles.Hard.size() <= 1000
+          && data.defaultRiddles.Extreme is string && data.defaultRiddles.Extreme.size() <= 1000
         ))
         && (!('defaultHints' in data) || (
           data.defaultHints is list
@@ -121,7 +121,7 @@ service cloud.firestore {
         && isValidId(data.id)
         && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
         && data.mode in ['Solo Adventure', 'Team Adventure', 'Expedition Challenge', 'Festival Challenge']
-        && data.difficulty in ['Beginner', 'Explorer', 'Legendary']
+        && data.difficulty in ['Easy', 'Hard', 'Extreme']
         && data.locationCount is int && data.locationCount >= 1 && data.locationCount <= 50
         && data.active is bool
         && data.updatedAt == request.time;
@@ -133,7 +133,7 @@ service cloud.firestore {
         && data.id == riddleId
         && isValidId(data.id)
         && isValidId(data.locationId)
-        && data.difficulty in ['Beginner', 'Explorer', 'Legendary']
+        && data.difficulty in ['Easy', 'Hard', 'Extreme']
         && data.language in ['en', 'bn', 'hi', 'ne']
         && data.prompt is string && data.prompt.size() >= 10 && data.prompt.size() <= 1000
         && data.updatedAt == request.time;
@@ -166,10 +166,11 @@ service cloud.firestore {
 
     function isValidLeaderboard(data, userId) {
       return data.keys().hasAll(['uid', 'username', 'xp', 'level', 'stampsCount', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'username', 'xp', 'level', 'stampsCount', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'avatarUrl', 'xp', 'level', 'stampsCount', 'updatedAt'])
         && data.uid == userId
         && isValidId(data.uid)
         && data.username is string && data.username.size() >= 2 && data.username.size() <= 48
+        && (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 24576))
         && data.xp is int && data.xp >= 0 && data.xp <= 1000000
         && data.level is int && data.level >= 1 && data.level <= 200
         && data.stampsCount is int && data.stampsCount >= 0 && data.stampsCount <= 100
@@ -294,7 +295,7 @@ service cloud.firestore {
       allow create: if isValidId(userId) && isOwner(userId) && isValidLeaderboard(incoming(), userId);
       allow update: if isValidId(userId) && isValidLeaderboard(incoming(), userId) && (
         isAdmin() ||
-        (isOwner(userId) && incoming().uid == existing().uid && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'xp', 'level', 'stampsCount', 'updatedAt']))
+        (isOwner(userId) && incoming().uid == existing().uid && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'avatarUrl', 'xp', 'level', 'stampsCount', 'updatedAt']))
       );
       allow delete: if isValidId(userId) && isAdmin();
     }

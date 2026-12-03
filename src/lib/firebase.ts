@@ -43,7 +43,7 @@ import {
   PlayerProfile,
   TeamInfo,
 } from '../types/quest';
-import { generatePassportId } from '../utils/questLogic';
+import { generatePassportId, normalizeDifficulty } from '../utils/questLogic';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -55,6 +55,8 @@ export const BOOTSTRAP_ADMIN_EMAILS = [
   'barmanrakesh123ra@gmail.com',
   'pankajsingha303@gmail.com',
 ];
+
+export const AVATAR_MAX_LENGTH = 24576;
 
 export function isBootstrapAdminEmail(email?: string | null, emailVerified?: boolean): boolean {
   if (!emailVerified || !email) return false;
@@ -245,7 +247,7 @@ export async function registerWithEmailCredentials(
   username: string
 ): Promise<User> {
   const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
-  const cleanName = username.trim().slice(0, 48) || email.split('@')[0] || 'Himalayan Explorer';
+  const cleanName = username.trim().slice(0, 48) || email.split('@')[0] || 'Cloudspire Explorer';
   await updateProfile(result.user, { displayName: cleanName });
   await sendEmailVerification(result.user).catch(() => {});
   return result.user;
@@ -279,15 +281,78 @@ export async function signOutFirebase(): Promise<void> {
   await signOut(auth);
 }
 
+async function compressAvatarFile(file: File): Promise<{ blob: Blob | null; dataUrl: string }> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected image file.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid or unsupported image format.'));
+      img.onload = () => {
+        const size = 160;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('Canvas context unavailable for image processing.'));
+          return;
+        }
+        const minSide = Math.min(img.width, img.height);
+        const sx = Math.max(0, Math.floor((img.width - minSide) / 2));
+        const sy = Math.max(0, Math.floor((img.height - minSide) / 2));
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+
+        let quality = 0.78;
+        let dataUrl = canvas.toDataURL('image/jpeg', quality);
+        while (dataUrl.length > AVATAR_MAX_LENGTH && quality > 0.3) {
+          quality -= 0.12;
+          dataUrl = canvas.toDataURL('image/jpeg', quality);
+        }
+
+        canvas.toBlob(
+          (blob) => {
+            resolve({ blob, dataUrl: dataUrl.slice(0, AVATAR_MAX_LENGTH) });
+          },
+          'image/jpeg',
+          quality
+        );
+      };
+      img.src = String(reader.result || '');
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 export async function uploadPlayerAvatar(uid: string, file: File): Promise<string> {
-  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 64);
-  const avatarRef = ref(storage, `avatars/${uid}/${Date.now()}_${safeName}`);
-  await uploadBytes(avatarRef, file);
-  const url = await getDownloadURL(avatarRef);
-  if (auth.currentUser) {
-    await updateProfile(auth.currentUser, { photoURL: url });
+  if (!file.type.startsWith('image/')) {
+    throw new Error('Please choose a valid image file (PNG, JPG, or WEBP).');
   }
-  return url;
+
+  const { blob, dataUrl } = await compressAvatarFile(file);
+
+  try {
+    const uploadTarget = blob || file;
+    const avatarRef = ref(storage, `avatars/${uid}/${Date.now()}_avatar.jpg`);
+    await Promise.race([
+      uploadBytes(avatarRef, uploadTarget),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('Storage upload timed out')), 7000)
+      ),
+    ]);
+    const url = await getDownloadURL(avatarRef);
+    if (auth.currentUser && url.length <= 1024) {
+      await updateProfile(auth.currentUser, { photoURL: url }).catch(() => {});
+    }
+    return url;
+  } catch (storageErr) {
+    // Graceful persistent fallback: return compressed JPEG data URL bounded to AVATAR_MAX_LENGTH
+    if (dataUrl && dataUrl.length <= AVATAR_MAX_LENGTH) {
+      console.warn('Using compressed avatar fallback because Firebase Storage was unavailable:', storageErr);
+      return dataUrl;
+    }
+    throw new Error('Avatar image could not be uploaded or compressed within size limits.');
+  }
 }
 
 export async function resolveAdminStatus(user: User): Promise<boolean> {
@@ -301,6 +366,12 @@ export async function resolveAdminStatus(user: User): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+function sanitizeAvatarUrl(raw?: string | null): string {
+  const clean = (raw || '').trim();
+  if (!clean || clean.length > AVATAR_MAX_LENGTH) return '';
+  return clean;
 }
 
 const profileSyncInFlight = new Map<string, Promise<PlayerProfile>>();
@@ -322,13 +393,15 @@ export async function syncUserProfileToFirestore(
 
   const runSync = (async (): Promise<PlayerProfile> => {
     const rawUsername = profile.username.trim().slice(0, 48);
-    const safeUsername = rawUsername.length >= 2 ? rawUsername : 'Himalayan Explorer';
+    const safeUsername = rawUsername.length >= 2 ? rawUsername : 'Cloudspire Explorer';
     const publicPath = `users/${uid}`;
     const publicRef = doc(db, 'users', uid);
     const isAdmin = await resolveAdminStatus(auth.currentUser!);
     let mergedProfile: PlayerProfile = {
       ...profile,
       username: safeUsername,
+      difficulty: normalizeDifficulty(profile.difficulty),
+      avatarUrl: sanitizeAvatarUrl(profile.avatarUrl),
       emailVerified: Boolean(auth.currentUser?.emailVerified),
       isAdmin,
     };
@@ -362,44 +435,43 @@ export async function syncUserProfileToFirestore(
                 data.adventureMode === 'Expedition Challenge'
               ? data.adventureMode
               : mergedProfile.adventureMode;
-        const normalizedDifficulty: DifficultyLevel =
-          options?.preferIncomingSettings
-            ? mergedProfile.difficulty
-            : data.difficulty === 'Beginner' ||
-                data.difficulty === 'Explorer' ||
-                data.difficulty === 'Legendary'
-              ? data.difficulty
-              : mergedProfile.difficulty;
+        const normalizedDifficulty: DifficultyLevel = options?.preferIncomingSettings
+          ? normalizeDifficulty(mergedProfile.difficulty)
+          : normalizeDifficulty(typeof data.difficulty === 'string' ? data.difficulty : mergedProfile.difficulty);
 
         const safePersistedName =
           mergedProfile.username.trim().length >= 2
             ? mergedProfile.username.trim().slice(0, 48)
-            : String(data.username || safeUsername).trim().slice(0, 48) || 'Himalayan Explorer';
+            : String(data.username || safeUsername).trim().slice(0, 48) || 'Cloudspire Explorer';
         const boundedXp = Math.min(1000000, Math.max(0, persistedXp));
         const boundedLevel = Math.min(200, Math.max(1, persistedLevel));
         const boundedStreak = Math.min(3650, Math.max(0, persistedStreak));
 
+        const resolvedAvatar = options?.preferIncomingSettings
+          ? sanitizeAvatarUrl(mergedProfile.avatarUrl) || sanitizeAvatarUrl(String(data.avatarUrl || ''))
+          : sanitizeAvatarUrl(String(data.avatarUrl || '')) || sanitizeAvatarUrl(mergedProfile.avatarUrl);
+
         mergedProfile = {
           ...mergedProfile,
-          username: safePersistedName.length >= 2 ? safePersistedName : 'Himalayan Explorer',
+          username: safePersistedName.length >= 2 ? safePersistedName : 'Cloudspire Explorer',
           passportId: persistedPassportId,
           xp: boundedXp,
           level: boundedLevel,
           streakDays: boundedStreak,
           adventureMode: normalizedMode,
           difficulty: normalizedDifficulty,
-          avatarUrl: mergedProfile.avatarUrl || String(data.avatarUrl || ''),
+          avatarUrl: resolvedAvatar,
           teamId: mergedProfile.teamId || (typeof data.teamId === 'string' ? data.teamId : undefined),
         };
 
         await updateDoc(publicRef, {
           username: mergedProfile.username,
-          avatarUrl: (mergedProfile.avatarUrl || '').slice(0, 512),
+          avatarUrl: sanitizeAvatarUrl(mergedProfile.avatarUrl),
           xp: boundedXp,
           level: boundedLevel,
           streakDays: boundedStreak,
           adventureMode: mergedProfile.adventureMode,
-          difficulty: mergedProfile.difficulty,
+          difficulty: normalizedDifficulty,
           ...(mergedProfile.teamId ? { teamId: mergedProfile.teamId.slice(0, 128) } : {}),
           updatedAt: serverTimestamp(),
         });
@@ -407,13 +479,13 @@ export async function syncUserProfileToFirestore(
         await setDoc(publicRef, {
           uid,
           username: safeUsername,
-          avatarUrl: (mergedProfile.avatarUrl || '').slice(0, 512),
+          avatarUrl: sanitizeAvatarUrl(mergedProfile.avatarUrl),
           passportId: mergedProfile.passportId || generatePassportId(uid),
           xp: Math.min(1000000, Math.max(0, Math.round(mergedProfile.xp))),
           level: Math.min(200, Math.max(1, Math.round(mergedProfile.level))),
           streakDays: Math.min(3650, Math.max(0, Math.round(mergedProfile.streakDays))),
           adventureMode: mergedProfile.adventureMode,
-          difficulty: mergedProfile.difficulty,
+          difficulty: normalizeDifficulty(mergedProfile.difficulty),
           ...(mergedProfile.teamId ? { teamId: mergedProfile.teamId.slice(0, 128) } : {}),
           updatedAt: serverTimestamp(),
         });
@@ -474,7 +546,7 @@ export async function syncStampAndLeaderboardToFirestore(
     const progressId = `${uid}_${safeLocId}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
     const progressPath = `progress/${progressId}`;
     const rawStampCode = (stamp.stampCode || '').trim().slice(0, 64);
-    const safeStampCode = rawStampCode.length >= 2 ? rawStampCode : 'DQ-STAMP';
+    const safeStampCode = rawStampCode.length >= 2 ? rawStampCode : 'CLD-STAMP';
     try {
       await setDoc(doc(db, 'progress', progressId), {
         id: progressId,
@@ -496,6 +568,7 @@ export async function syncStampAndLeaderboardToFirestore(
     await setDoc(doc(db, 'leaderboard', uid), {
       uid,
       username: safeLeadName,
+      avatarUrl: sanitizeAvatarUrl(profile.avatarUrl),
       xp: Math.min(1000000, Math.max(0, Math.round(profile.xp))),
       level: Math.min(200, Math.max(1, Math.round(profile.level))),
       stampsCount: Math.min(100, Math.max(0, Math.round(stampsCount))),
@@ -565,13 +638,14 @@ export async function fetchUserProgressFromFirestore(
 export async function fetchLeaderboardFromFirestore(): Promise<LeaderboardEntry[]> {
   const path = 'leaderboard';
   try {
-    const q = query(collection(db, path), orderBy('xp', 'desc'), limit(25));
+    const q = query(collection(db, path), orderBy('xp', 'desc'), limit(10));
     const snap = await getDocs(q);
     return snap.docs.map((d) => {
       const data = d.data();
       return {
         uid: String(data.uid || d.id),
         username: String(data.username || 'Explorer'),
+        avatarUrl: typeof data.avatarUrl === 'string' ? data.avatarUrl : '',
         xp: Number(data.xp || 0),
         level: Number(data.level || 1),
         stampsCount: Number(data.stampsCount || 0),
@@ -604,19 +678,17 @@ function buildFirestoreLocationPayload(loc: DestinationLocation) {
   const safeId = normalizeFirestoreLocationId(loc.id);
   const rawName = (loc.name || '').trim().slice(0, 120);
   const safeName = rawName.length >= 2 ? rawName : 'Mystery Site';
-  const safeDiff: DifficultyLevel =
-    loc.difficulty === 'Beginner' || loc.difficulty === 'Explorer' || loc.difficulty === 'Legendary'
-      ? loc.difficulty
-      : 'Explorer';
+  const safeDiff = normalizeDifficulty(loc.difficulty);
   const safeVariant: DestinationLocation['artworkVariant'] = VALID_ARTWORK_VARIANTS.has(
     loc.artworkVariant
   )
     ? loc.artworkVariant
     : 'station';
   const rawStamp = (loc.stampCode || '').trim().slice(0, 64);
-  const safeStamp = rawStamp.length >= 2 ? rawStamp : 'DQ-STAMP';
+  const safeStamp = rawStamp.length >= 2 ? rawStamp : 'CLD-STAMP';
   const rawQr = (loc.qrSecretToken || '').trim().slice(0, 64);
-  const safeQr = rawQr.length >= 2 ? rawQr : 'DQ-QR';
+  const safeQr = rawQr.length >= 2 ? rawQr : 'CLD-QR';
+  const rawRiddles = loc.defaultRiddles as unknown as Record<string, string> | undefined;
 
   return {
     id: safeId,
@@ -628,7 +700,7 @@ function buildFirestoreLocationPayload(loc: DestinationLocation) {
     elevationMeters: Math.min(9000, Math.max(0, Math.round(Number(loc.elevationMeters) || 2100))),
     checkpointRadiusMeters: Math.min(
       10000,
-      Math.max(20, Math.round(Number(loc.checkpointRadiusMeters) || 220))
+      Math.max(20, Math.round(Number(loc.checkpointRadiusMeters) || 100))
     ),
     difficulty: safeDiff,
     xpReward: Math.min(5000, Math.max(10, Math.round(Number(loc.baseXp) || 200))),
@@ -639,9 +711,9 @@ function buildFirestoreLocationPayload(loc: DestinationLocation) {
       500
     ),
     defaultRiddles: {
-      Beginner: String(loc.defaultRiddles?.Beginner || '').slice(0, 1000),
-      Explorer: String(loc.defaultRiddles?.Explorer || '').slice(0, 1000),
-      Legendary: String(loc.defaultRiddles?.Legendary || '').slice(0, 1000),
+      Easy: String(rawRiddles?.Easy || rawRiddles?.Beginner || '').slice(0, 1000),
+      Hard: String(rawRiddles?.Hard || rawRiddles?.Explorer || '').slice(0, 1000),
+      Extreme: String(rawRiddles?.Extreme || rawRiddles?.Legendary || '').slice(0, 1000),
     },
     defaultHints: (Array.isArray(loc.defaultHints) ? loc.defaultHints : [])
       .slice(0, 5)
@@ -659,11 +731,9 @@ function docToDestinationLocation(
 ): DestinationLocation {
   const id = String(data.id || docId);
   const fallback = DARJEELING_LOCATIONS.find((d) => d.id === id);
-  const diffRaw = data.difficulty;
-  const difficulty: DifficultyLevel =
-    diffRaw === 'Beginner' || diffRaw === 'Explorer' || diffRaw === 'Legendary'
-      ? diffRaw
-      : fallback?.difficulty || 'Explorer';
+  const difficulty = normalizeDifficulty(
+    typeof data.difficulty === 'string' ? data.difficulty : fallback?.difficulty
+  );
   const variantRaw = data.artworkVariant as DestinationLocation['artworkVariant'] | undefined;
   const artworkVariant: DestinationLocation['artworkVariant'] =
     variantRaw && VALID_ARTWORK_VARIANTS.has(variantRaw)
@@ -679,8 +749,8 @@ function docToDestinationLocation(
     ? data.defaultHints.map((h) => String(h))
     : fallback?.defaultHints || [
         'Observe the mountain elevation and surroundings.',
-        'Check the interactive map geofence zone.',
-        'Verify with a clear landmark photograph or checkpoint QR.',
+        'Check your GPS proximity and surrounding ridge terrain.',
+        'Verify with a clear landmark photograph once within 100 metres.',
       ];
 
   const name = String(data.name || fallback?.name || id);
@@ -696,11 +766,12 @@ function docToDestinationLocation(
       lng: Number(data.lng ?? fallback?.coords.lng ?? 88.2627),
     },
     elevationMeters: elev,
-    checkpointRadiusMeters: Number(
-      data.checkpointRadiusMeters ?? fallback?.checkpointRadiusMeters ?? 220
-    ),
+    checkpointRadiusMeters: fallback
+      ? 100
+      : Math.min(100, Number(data.checkpointRadiusMeters ?? 100)),
     difficulty,
     baseXp: Number(data.xpReward ?? fallback?.baseXp ?? 200),
+    imageUrl: fallback?.imageUrl,
     artworkVariant,
     historySummary: String(
       data.historySummary || fallback?.historySummary || `${name} (${elev} m) heritage checkpoint.`
@@ -709,26 +780,29 @@ function docToDestinationLocation(
       data.culturalHighlight || fallback?.culturalHighlight || 'Darjeeling heritage trail waypoint.'
     ),
     defaultRiddles: {
-      Beginner: String(
-        riddlesRaw?.Beginner ||
-          fallback?.defaultRiddles.Beginner ||
+      Easy: String(
+        riddlesRaw?.Easy ||
+          riddlesRaw?.Beginner ||
+          fallback?.defaultRiddles.Easy ||
           `Follow the mountain trail to this ${elev}m heritage landmark.`
       ),
-      Explorer: String(
-        riddlesRaw?.Explorer ||
-          fallback?.defaultRiddles.Explorer ||
+      Hard: String(
+        riddlesRaw?.Hard ||
+          riddlesRaw?.Explorer ||
+          fallback?.defaultRiddles.Hard ||
           `Decode the misty clues at ${elev}m in the Darjeeling hills.`
       ),
-      Legendary: String(
-        riddlesRaw?.Legendary ||
-          fallback?.defaultRiddles.Legendary ||
+      Extreme: String(
+        riddlesRaw?.Extreme ||
+          riddlesRaw?.Legendary ||
+          fallback?.defaultRiddles.Extreme ||
           `Seek the quiet guardian standing at ${elev}m above sea level.`
       ),
     },
     defaultHints: hintsRaw,
-    stampCode: String(data.stampCode || fallback?.stampCode || `DQ-${id.toUpperCase().slice(0, 8)}`),
+    stampCode: String(data.stampCode || fallback?.stampCode || `CLD-${id.toUpperCase().slice(0, 8)}`),
     qrSecretToken: String(
-      data.qrSecretToken || fallback?.qrSecretToken || `DQ26-${id.toUpperCase().slice(0, 10)}`
+      data.qrSecretToken || fallback?.qrSecretToken || `CLD26-${id.toUpperCase().slice(0, 10)}`
     ),
   };
 }
@@ -747,10 +821,11 @@ export function subscribeLocationsFromFirestore(
       collection(db, path),
       (snap) => {
         if (snap.empty) return;
-        const mapped = snap.docs
-          .map((d, idx) => docToDestinationLocation(d.data(), d.id, idx))
-          .sort((a, b) => a.order - b.order);
-        onUpdate(mapped);
+        const mapped = snap.docs.map((d, idx) => docToDestinationLocation(d.data(), d.id, idx));
+        const mappedIds = new Set(mapped.map((m) => m.id));
+        const missingDefaults = DARJEELING_LOCATIONS.filter((d) => !mappedIds.has(d.id));
+        const merged = [...mapped, ...missingDefaults].sort((a, b) => a.order - b.order);
+        onUpdate(merged);
       },
       (error) => {
         if (disposed) return;
@@ -787,14 +862,17 @@ export async function seedDefaultLocationsIfEmptyInFirestore(
   const canWrite = await resolveAdminStatus(auth.currentUser);
   if (!canWrite) return;
   try {
-    const existing = await getDocs(query(collection(db, 'locations'), limit(1)));
-    if (!existing.empty) return;
-    const batch = writeBatch(db);
-    currentLocations.forEach((loc) => {
-      const payload = buildFirestoreLocationPayload(loc);
-      batch.set(doc(db, 'locations', payload.id), payload);
-    });
-    await batch.commit();
+    const existing = await getDocs(collection(db, 'locations'));
+    const existingIds = new Set(existing.docs.map((d) => d.id));
+    const missing = currentLocations.filter((l) => !existingIds.has(normalizeFirestoreLocationId(l.id)));
+    if (existing.empty || missing.length > 0) {
+      const batch = writeBatch(db);
+      (existing.empty ? currentLocations : missing).forEach((loc) => {
+        const payload = buildFirestoreLocationPayload(loc);
+        batch.set(doc(db, 'locations', payload.id), payload);
+      });
+      await batch.commit();
+    }
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, 'locations');
   }
@@ -963,19 +1041,19 @@ export async function syncTeamToFirestore(team: TeamInfo): Promise<void> {
 export function buildProfileFromFirebaseUser(
   user: User,
   mode: AdventureMode = 'Expedition Challenge',
-  difficulty: DifficultyLevel = 'Explorer'
+  difficulty: DifficultyLevel = 'Hard'
 ): PlayerProfile {
   return {
     uid: user.uid,
-    username: user.displayName || user.email?.split('@')[0] || 'Himalayan Explorer',
+    username: user.displayName || user.email?.split('@')[0] || 'Cloudspire Explorer',
     email: user.email || '',
-    avatarUrl: user.photoURL || '',
+    avatarUrl: sanitizeAvatarUrl(user.photoURL),
     passportId: generatePassportId(user.uid),
     xp: 0,
     level: 1,
     streakDays: 1,
     adventureMode: mode,
-    difficulty,
+    difficulty: normalizeDifficulty(difficulty),
     language: 'en',
     emailVerified: Boolean(user.emailVerified),
     isAdmin: isBootstrapAdminEmail(user.email, user.emailVerified),

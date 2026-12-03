@@ -156,6 +156,7 @@ interface OnlineLeafletMapProps {
   locations: DestinationLocation[];
   selectedLocation: DestinationLocation;
   unlockedIds: Set<string>;
+  revealedIds: Set<string>;
   effectiveCoords: OnlineLatLngPoint;
   showRoute: boolean;
   travelMode: OnlineTravelModeOption;
@@ -180,6 +181,7 @@ export const OnlineLeafletMap: React.FC<OnlineLeafletMapProps> = ({
   locations,
   selectedLocation,
   unlockedIds,
+  revealedIds,
   effectiveCoords,
   showRoute,
   travelMode,
@@ -332,8 +334,9 @@ export const OnlineLeafletMap: React.FC<OnlineLeafletMapProps> = ({
     group.clearLayers();
 
     const isSelectedUnlocked = unlockedIds.has(selectedLocation.id);
+    const circleRadius = Math.min(100, selectedLocation.checkpointRadiusMeters || 100);
     const circle = L.circle([selectedLocation.coords.lat, selectedLocation.coords.lng], {
-      radius: selectedLocation.checkpointRadiusMeters,
+      radius: circleRadius,
       color: isSelectedUnlocked ? '#10B981' : '#FFB800',
       weight: 2,
       opacity: 0.8,
@@ -342,45 +345,48 @@ export const OnlineLeafletMap: React.FC<OnlineLeafletMapProps> = ({
     });
     group.addLayer(circle);
 
-    locations.forEach((loc) => {
-      const unlocked = unlockedIds.has(loc.id);
-      const selected = loc.id === selectedLocation.id;
-      const bg = selected ? '#FFB800' : unlocked ? '#10B981' : '#102E2A';
-      const fg = selected || unlocked ? '#030712' : '#F5F1E8';
-      const border = selected ? '#F5F1E8' : unlocked ? 'rgba(245,241,232,0.7)' : 'rgba(255,184,0,0.65)';
-      const label = selected
-        ? `<span>#${loc.order}</span><span style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(
-            unlocked ? loc.name : 'Mystery Site'
-          )}</span>`
-        : `<span>#${loc.order}</span>`;
+    locations
+      .filter((loc) => revealedIds.has(loc.id) || unlockedIds.has(loc.id) || loc.id === selectedLocation.id)
+      .forEach((loc) => {
+        const unlocked = unlockedIds.has(loc.id);
+        const revealed = revealedIds.has(loc.id) || unlocked;
+        const selected = loc.id === selectedLocation.id;
+        const bg = selected ? '#FFB800' : unlocked ? '#10B981' : '#102E2A';
+        const fg = selected || unlocked ? '#030712' : '#F5F1E8';
+        const border = selected ? '#F5F1E8' : unlocked ? 'rgba(245,241,232,0.7)' : 'rgba(255,184,0,0.65)';
+        const label = selected
+          ? `<span>#${loc.order}</span><span style="max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(
+              revealed ? loc.name : 'Mystery Site'
+            )}</span>`
+          : `<span>#${loc.order}</span>`;
 
-      const icon = L.divIcon({
-        className: 'darj-leaflet-pin',
-        html: `<div style="display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:8px;background:${bg};color:${fg};border:1.5px solid ${border};font-size:12px;font-weight:700;box-shadow:0 3px 10px rgba(0,0,0,0.35);white-space:nowrap;transform:translate(-50%,-50%);cursor:pointer;">${label}</div>`,
-        iconSize: [0, 0],
-      });
+        const icon = L.divIcon({
+          className: 'darj-leaflet-pin',
+          html: `<div style="display:inline-flex;align-items:center;gap:5px;padding:4px 8px;border-radius:8px;background:${bg};color:${fg};border:1.5px solid ${border};font-size:12px;font-weight:700;box-shadow:0 3px 10px rgba(0,0,0,0.35);white-space:nowrap;transform:translate(-50%,-50%);cursor:pointer;">${label}</div>`,
+          iconSize: [0, 0],
+        });
 
-      const marker = L.marker([loc.coords.lat, loc.coords.lng], {
-        icon,
-        zIndexOffset: selected ? 1000 : unlocked ? 500 : 100 + loc.order,
-      });
+        const marker = L.marker([loc.coords.lat, loc.coords.lng], {
+          icon,
+          zIndexOffset: selected ? 1000 : unlocked ? 500 : 100 + loc.order,
+        });
 
-      const title = unlocked ? loc.name : `Mystery Checkpoint #${loc.order}`;
-      const sub = unlocked
-        ? loc.subtitle
-        : 'Solve the riddle & submit a location photo to reveal';
-      marker.bindPopup(
-        `<div style="min-width:170px;color:#030712;font-family:sans-serif;">
-          <div style="font-weight:700;font-size:13px;">${escapeHtml(title)}</div>
-          <div style="font-size:11px;color:#475569;margin-top:2px;">${escapeHtml(sub)}</div>
-          <div style="font-size:11px;font-weight:600;color:#047857;margin-top:4px;">${loc.elevationMeters} m · +${loc.baseXp} XP · ${loc.checkpointRadiusMeters}m zone</div>
-        </div>`
-      );
-      marker.on('click', () => {
-        onSelectLocation(loc.id);
+        const title = revealed ? loc.name : `Mystery #${loc.order}`;
+        const sub = unlocked
+          ? loc.subtitle
+          : 'Arrive within 100m & verify a photo to complete';
+        marker.bindPopup(
+          `<div style="min-width:170px;color:#030712;font-family:sans-serif;">
+            <div style="font-weight:700;font-size:13px;">${escapeHtml(title)}</div>
+            <div style="font-size:11px;color:#475569;margin-top:2px;">${escapeHtml(sub)}</div>
+            <div style="font-size:11px;font-weight:600;color:#047857;margin-top:4px;">${loc.elevationMeters} m · +${loc.baseXp} Credits · 100m zone</div>
+          </div>`
+        );
+        marker.on('click', () => {
+          onSelectLocation(loc.id);
+        });
+        group.addLayer(marker);
       });
-      group.addLayer(marker);
-    });
 
     const explorerIcon = L.divIcon({
       className: 'darj-explorer-pin',
@@ -399,7 +405,7 @@ export const OnlineLeafletMap: React.FC<OnlineLeafletMapProps> = ({
       </div>`
     );
     group.addLayer(explorerMarker);
-  }, [mapReady, locations, selectedLocation, unlockedIds, effectiveCoords, onSelectLocation]);
+  }, [mapReady, locations, selectedLocation, unlockedIds, revealedIds, effectiveCoords, onSelectLocation]);
 
   // Render nearby/searched pins
   useEffect(() => {

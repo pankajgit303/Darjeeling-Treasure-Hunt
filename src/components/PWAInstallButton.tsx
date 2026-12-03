@@ -73,7 +73,7 @@ export const PWAInstallButton: React.FC = () => {
         {showIOSGuide && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
             <div className="w-full max-w-sm rounded-xl bg-[#0B1416] text-[#F5F1E8] p-6 border border-white/15">
-              <h3 className="text-base font-bold">Install Darjeeling Quest AI</h3>
+              <h3 className="text-base font-bold">Install CLOUDSPIRE – DARJEELING</h3>
               <p className="mt-2 text-xs text-[#F5F1E8]/80 leading-relaxed">
                 1. Tap Share in Safari.
                 <br />
@@ -115,7 +115,7 @@ export const OfflineIndicator: React.FC = () => {
   if (isOnline) return null;
 
   return (
-    <div className="fixed bottom-5 left-5 z-40 flex items-center gap-2 rounded-lg bg-[#FFB800] px-3 py-2 text-xs font-semibold text-[#030712] shadow-lg">
+    <div className="fixed bottom-20 left-4 z-40 flex items-center gap-2 rounded-lg bg-[#FFB800] px-3 py-2 text-xs font-semibold text-[#030712] shadow-lg">
       <WifiOff className="w-3.5 h-3.5" />
       <span>Offline Mode — Cached Darjeeling clues active</span>
     </div>

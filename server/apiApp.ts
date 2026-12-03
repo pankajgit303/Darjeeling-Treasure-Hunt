@@ -5,6 +5,7 @@ import {
   calculateDistanceMeters,
   computeRewardXp,
   detectSuspiciousJump,
+  normalizeDifficulty,
   scoreAnswerMatch,
 } from '../src/utils/questLogic.js';
 import { getDifficultyLabel } from './riddleAnswers.js';
@@ -164,7 +165,7 @@ export function createApiApp(): express.Express {
   app.get('/api/health', (_req, res) => {
     res.json({
       ok: true,
-      service: 'darjeeling-quest-ai',
+      service: 'cloudspire-darjeeling',
       geminiConfigured: Boolean(getGeminiClient()),
       locationsCount: worldStore.getLocations().length,
       timestamp: new Date().toISOString(),
@@ -287,12 +288,12 @@ export function createApiApp(): express.Express {
       }
 
       const promptText = [
-        `Draft a complete Darjeeling treasure hunt mystery checkpoint package for the landmark: "${name.trim()}".`,
+        `Draft a complete CLOUDSPIRE – DARJEELING mystery checkpoint package for the landmark: "${name.trim()}".`,
         subtitle.trim() ? `Subtitle / Theme: ${subtitle.trim()}.` : '',
         `Elevation: ${Number(elevationMeters) || 2100} metres ASL.`,
         notes.trim() ? `Organizer notes: ${notes.trim()}.` : '',
         `Requirements:`,
-        `1. Create 3 atmospheric riddles (beginner, explorer, legendary) that NEVER mention "${name.trim()}" or give away the name directly.`,
+        `1. Create 3 atmospheric clues (Easy, Hard, Extreme) that NEVER mention "${name.trim()}" or give away the name directly.`,
         `2. Provide 3 progressive hints (subtle to clear) without naming "${name.trim()}" directly.`,
         `3. Write a concise, accurate 1-2 sentence historySummary and a 1-sentence culturalHighlight.`,
       ]
@@ -304,14 +305,14 @@ export function createApiApp(): express.Express {
         contents: promptText,
         config: {
           systemInstruction:
-            'You are the master expedition curator for Darjeeling Quest AI. Return strictly grounded, non-spoiling riddles and concise cultural metadata as JSON.',
+            'You are the master expedition curator for CLOUDSPIRE – DARJEELING. Return strictly grounded, non-spoiling clues and concise cultural metadata as JSON.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
             properties: {
-              beginnerRiddle: { type: Type.STRING },
-              explorerRiddle: { type: Type.STRING },
-              legendaryRiddle: { type: Type.STRING },
+              easyRiddle: { type: Type.STRING },
+              hardRiddle: { type: Type.STRING },
+              extremeRiddle: { type: Type.STRING },
               hints: {
                 type: Type.ARRAY,
                 items: { type: Type.STRING },
@@ -320,9 +321,9 @@ export function createApiApp(): express.Express {
               culturalHighlight: { type: Type.STRING },
             },
             required: [
-              'beginnerRiddle',
-              'explorerRiddle',
-              'legendaryRiddle',
+              'easyRiddle',
+              'hardRiddle',
+              'extremeRiddle',
               'hints',
               'historySummary',
               'culturalHighlight',
@@ -332,15 +333,15 @@ export function createApiApp(): express.Express {
       });
 
       const parsed = JSON.parse((response.text ?? '{}').trim()) as {
-        beginnerRiddle?: string;
-        explorerRiddle?: string;
-        legendaryRiddle?: string;
+        easyRiddle?: string;
+        hardRiddle?: string;
+        extremeRiddle?: string;
         hints?: string[];
         historySummary?: string;
         culturalHighlight?: string;
       };
 
-      if (!parsed.explorerRiddle) {
+      if (!parsed.hardRiddle && !parsed.easyRiddle) {
         res.status(502).json({
           error: 'Gemini returned an incomplete mystery draft.',
           code: 'EMPTY_RESPONSE',
@@ -349,11 +350,12 @@ export function createApiApp(): express.Express {
         return;
       }
 
+      const fallbackClue = parsed.hardRiddle || parsed.easyRiddle || '';
       res.json({
         defaultRiddles: {
-          Beginner: parsed.beginnerRiddle || parsed.explorerRiddle,
-          Explorer: parsed.explorerRiddle,
-          Legendary: parsed.legendaryRiddle || parsed.explorerRiddle,
+          Easy: parsed.easyRiddle || fallbackClue,
+          Hard: fallbackClue,
+          Extreme: parsed.extremeRiddle || fallbackClue,
         },
         defaultHints: Array.isArray(parsed.hints) ? parsed.hints.slice(0, 3) : [],
         historySummary: parsed.historySummary || `${name.trim()} heritage waypoint in Darjeeling.`,
@@ -364,9 +366,10 @@ export function createApiApp(): express.Express {
     }
   });
 
-  // Real Persisted Leaderboard
-  app.get('/api/leaderboard', (_req, res) => {
-    res.json({ leaderboard: worldStore.getLeaderboard() });
+  // Real Persisted Top-10 Leaderboard
+  app.get('/api/leaderboard', (req, res) => {
+    const requestedLimit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+    res.json({ leaderboard: worldStore.getLeaderboard().slice(0, requestedLimit) });
   });
 
   app.post('/api/leaderboard', (req, res) => {
@@ -375,7 +378,7 @@ export function createApiApp(): express.Express {
       res.status(400).json({ error: 'Leaderboard entry with uid and username is required.' });
       return;
     }
-    const leaderboard = worldStore.upsertLeaderboardEntry(entry);
+    const leaderboard = worldStore.upsertLeaderboardEntry(entry).slice(0, 10);
     res.json({ leaderboard });
   });
 
@@ -425,11 +428,12 @@ export function createApiApp(): express.Express {
   // 1. Dynamic AI Riddle Generation
   app.post('/api/riddles/generate', async (req, res) => {
     try {
-      const { locationId, difficulty = 'Explorer', language = 'en' } = req.body as {
+      const { locationId, difficulty = 'Hard', language = 'en' } = req.body as {
         locationId?: string;
-        difficulty?: DifficultyLevel;
+        difficulty?: DifficultyLevel | string;
         language?: LanguageCode;
       };
+      const normalizedDifficulty = normalizeDifficulty(difficulty);
 
       const target = locationId ? worldStore.getLocationTarget(locationId) : undefined;
       if (!target) {
@@ -440,7 +444,7 @@ export function createApiApp(): express.Express {
       const ai = getGeminiClient();
       if (!ai) {
         res.status(503).json({
-          error: 'GEMINI_API_KEY is not configured in Secrets. Add it to generate fresh AI riddles.',
+          error: 'GEMINI_API_KEY is not configured in Secrets. Add it to generate fresh AI clues.',
           code: 'GEMINI_NOT_CONFIGURED',
         });
         return;
@@ -448,11 +452,11 @@ export function createApiApp(): express.Express {
 
       const langName = LANGUAGE_LABELS[language] || 'English';
       const promptText = [
-        `Create an atmospheric 3-to-4 line treasure hunt riddle in ${langName} for the Darjeeling heritage landmark: "${target.canonicalName}".`,
+        `Create an atmospheric 3-to-4 line treasure hunt clue in ${langName} for the Darjeeling heritage landmark: "${target.canonicalName}".`,
         `Verified historical context: ${target.verifiedFacts}`,
-        `Difficulty: ${difficulty} (${getDifficultyLabel(difficulty)}).`,
+        `Difficulty: ${normalizedDifficulty} (${getDifficultyLabel(normalizedDifficulty)}).`,
         `Strict rules:`,
-        `1. Do NOT include the exact name "${target.canonicalName}" or obvious substrings in the riddle.`,
+        `1. Do NOT include the exact name "${target.canonicalName}" or obvious substrings in the clue.`,
         `2. Keep historical details strictly grounded in the verified facts above—do not invent dates or legends.`,
         `3. Also provide 3 progressive hints (from subtle to clear) in ${langName}.`,
       ].join('\n');
@@ -462,7 +466,7 @@ export function createApiApp(): express.Express {
         contents: promptText,
         config: {
           systemInstruction:
-            'You are the master riddle designer for Darjeeling Quest AI. Craft evocative, historically accurate riddles and return valid JSON.',
+            'You are the master riddle designer for CLOUDSPIRE – DARJEELING. Craft evocative, historically accurate riddles and return valid JSON.',
           responseMimeType: 'application/json',
           responseSchema: {
             type: Type.OBJECT,
@@ -492,7 +496,7 @@ export function createApiApp(): express.Express {
       res.json({
         riddleId: `ai-${target.id}-${Date.now()}`,
         locationId: target.id,
-        difficulty,
+        difficulty: normalizedDifficulty,
         language,
         prompt: parsed.riddle,
         hints: Array.isArray(parsed.hints) ? parsed.hints.slice(0, 3) : [],
@@ -546,7 +550,7 @@ export function createApiApp(): express.Express {
       const {
         locationId,
         answer,
-        difficulty = 'Explorer',
+        difficulty = 'Hard',
         hintsUsed = 0,
         streakDays = 1,
         playerCoords,
@@ -556,7 +560,7 @@ export function createApiApp(): express.Express {
       } = req.body as {
         locationId?: string;
         answer?: string;
-        difficulty?: DifficultyLevel;
+        difficulty?: DifficultyLevel | string;
         hintsUsed?: number;
         streakDays?: number;
         playerCoords?: Coordinates | null;
@@ -564,6 +568,7 @@ export function createApiApp(): express.Express {
         elapsedSeconds?: number;
         username?: string;
       };
+      const normalizedDifficulty = normalizeDifficulty(difficulty);
 
       const target = locationId ? worldStore.getLocationTarget(locationId) : undefined;
       if (!target) {
@@ -588,7 +593,7 @@ export function createApiApp(): express.Express {
 
       let isCorrect = scoreAnswerMatch(answer, target.acceptedAliases);
       let evaluationFeedback = isCorrect
-        ? `Decoded! You identified ${target.canonicalName}.`
+        ? `Decoded! Destination unlocked: ${target.canonicalName}.`
         : '';
 
       if (!isCorrect) {
@@ -617,8 +622,8 @@ export function createApiApp(): express.Express {
           evaluationFeedback =
             parsed.feedback ||
             (isCorrect
-              ? `Decoded! Welcome to ${target.canonicalName}.`
-              : 'Not quite that landmark yet. Check the clues or consult QuestBot.');
+              ? `Decoded! Destination unlocked: ${target.canonicalName}.`
+              : 'Not quite that landmark yet. Check the clues or consult Cloudspire AI Bot.');
         } else {
           evaluationFeedback =
             'That answer does not match this checkpoint yet. Try another name or reveal a hint.';
@@ -635,7 +640,8 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      const potentialXp = computeRewardXp(target.baseXp, difficulty, hintsUsed, streakDays);
+      const potentialXp = computeRewardXp(target.baseXp, normalizedDifficulty, hintsUsed, streakDays);
+      const effectiveRadiusMeters = Math.min(100, target.checkpointRadiusMeters || 100);
 
       let distanceMeters: number | null = null;
       let gpsVerified = false;
@@ -644,7 +650,7 @@ export function createApiApp(): express.Express {
 
       if (playerCoords && typeof playerCoords.lat === 'number' && typeof playerCoords.lng === 'number') {
         distanceMeters = calculateDistanceMeters(playerCoords, target.coords);
-        if (distanceMeters <= target.checkpointRadiusMeters) {
+        if (distanceMeters <= effectiveRadiusMeters) {
           gpsVerified = true;
         }
         if (prevCoords) {
@@ -670,7 +676,7 @@ export function createApiApp(): express.Express {
         distanceMeters,
         potentialXp,
         xpAwarded: 0,
-        feedback: `Riddle decoded! Visit the location and submit a photo via "Verify Location" to claim +${potentialXp} XP credit.`,
+        feedback: `Mystery solved! Map and route to ${target.canonicalName} are now unlocked. Reach within 100 m and verify a destination photo to earn +${potentialXp} credits.`,
         suspicious,
         speedKmh,
       });
@@ -706,7 +712,8 @@ export function createApiApp(): express.Express {
     }
 
     const distanceMeters = calculateDistanceMeters(playerCoords, target.coords);
-    const inGeofence = distanceMeters <= target.checkpointRadiusMeters;
+    const effectiveRadiusMeters = Math.min(100, target.checkpointRadiusMeters || 100);
+    const inGeofence = distanceMeters <= effectiveRadiusMeters;
 
     if (qrToken && qrToken.trim().toUpperCase() === target.qrSecretToken) {
       if (!inGeofence) {
@@ -723,8 +730,8 @@ export function createApiApp(): express.Express {
           verified: false,
           method: 'qr',
           distanceMeters,
-          requiredRadiusMeters: target.checkpointRadiusMeters,
-          error: `QR matched, but your GPS is ${distanceMeters}m away. Stand within ${target.checkpointRadiusMeters}m of the checkpoint.`,
+          requiredRadiusMeters: effectiveRadiusMeters,
+          error: `QR matched, but your GPS is ${distanceMeters}m away. Stand within ${effectiveRadiusMeters}m of the checkpoint.`,
         });
         return;
       }
@@ -743,53 +750,69 @@ export function createApiApp(): express.Express {
       verified: inGeofence,
       method: 'gps',
       distanceMeters,
-      requiredRadiusMeters: target.checkpointRadiusMeters,
+      requiredRadiusMeters: effectiveRadiusMeters,
       stampCode: inGeofence ? target.stampCode : null,
       historyExplanation: inGeofence ? target.verifiedFacts : null,
     });
   });
 
-  // 5. Gemini Multimodal AI Landmark Scanner (Real GPS Geofence + Vision Verification -> Awards XP Credit)
+  // 5. Gemini Multimodal AI Landmark Scanner (Real 100m GPS Geofence + Vision Verification -> Awards Credits Once)
   app.post('/api/landmarks/scan', async (req, res) => {
     try {
       const {
         locationId,
         imageBase64,
         mimeType = 'image/jpeg',
-        difficulty = 'Explorer',
+        difficulty = 'Hard',
         hintsUsed = 0,
         streakDays = 1,
         playerCoords,
         username = 'Explorer',
+        uid = '',
       } = req.body as {
         locationId?: string;
         imageBase64?: string;
         mimeType?: string;
-        difficulty?: DifficultyLevel;
+        difficulty?: DifficultyLevel | string;
         hintsUsed?: number;
         streakDays?: number;
         playerCoords?: Coordinates | null;
         username?: string;
+        uid?: string;
       };
+      const normalizedDifficulty = normalizeDifficulty(difficulty);
 
       const target = locationId ? worldStore.getLocationTarget(locationId) : undefined;
       if (!target) {
         res.status(400).json({ error: 'Invalid locationId.' });
         return;
       }
+
+      const actorKey = (uid || username || '').trim().toLowerCase();
+      if (actorKey && worldStore.hasClaimedCheckpoint(actorKey, target.id)) {
+        res.status(409).json({
+          error: 'Duplicate reward prevented: you have already photo-verified and claimed credits for this mystery.',
+          duplicateReward: true,
+          checkpointUnlocked: false,
+          xpAwarded: 0,
+        });
+        return;
+      }
+
       if (!imageBase64 || typeof imageBase64 !== 'string' || imageBase64.length < 32) {
         res.status(400).json({ error: 'Please capture or upload a landmark photograph first.' });
         return;
       }
       if (!playerCoords || typeof playerCoords.lat !== 'number' || typeof playerCoords.lng !== 'number') {
         res.status(400).json({
-          error: 'Live GPS coordinates are required to verify your physical arrival at the checkpoint.',
+          error: 'Live GPS coordinates are required to verify your physical arrival within 100 metres.',
         });
         return;
       }
 
       const distanceMeters = calculateDistanceMeters(playerCoords, target.coords);
-      const gpsOk = distanceMeters <= target.checkpointRadiusMeters;
+      const effectiveRadiusMeters = Math.min(100, target.checkpointRadiusMeters || 100);
+      const gpsOk = distanceMeters <= effectiveRadiusMeters;
       if (!gpsOk) {
         if (distanceMeters > 5000) {
           worldStore.recordSubmissionLog({
@@ -801,16 +824,16 @@ export function createApiApp(): express.Express {
           });
         }
         res.status(403).json({
-          error: `You are ${distanceMeters}m away from this checkpoint. Move within ${target.checkpointRadiusMeters}m of the landmark to verify your location.`,
+          error: `You are ${distanceMeters}m away from this destination. Move within ${effectiveRadiusMeters}m to unlock photo verification.`,
           distanceMeters,
-          requiredRadiusMeters: target.checkpointRadiusMeters,
+          requiredRadiusMeters: effectiveRadiusMeters,
           gpsVerified: false,
           checkpointUnlocked: false,
         });
         return;
       }
 
-      const xpAwarded = computeRewardXp(target.baseXp, difficulty, hintsUsed, streakDays);
+      const xpAwarded = computeRewardXp(target.baseXp, normalizedDifficulty, hintsUsed, streakDays);
       const ai = getGeminiClient();
       if (!ai) {
         res.status(503).json({
@@ -833,10 +856,10 @@ export function createApiApp(): express.Express {
             },
             {
               text: [
-                `Analyze this photograph for a Darjeeling mystery treasure hunt checkpoint.`,
+                `Analyze this photograph for a CLOUDSPIRE – DARJEELING mystery checkpoint.`,
                 `Hidden expected landmark: "${target.canonicalName}".`,
                 `Verified landmark facts: ${target.verifiedFacts}`,
-                `Determine what the image depicts, whether it plausibly matches "${target.canonicalName}" (or Darjeeling heritage scenery at it), and give a confidence score (0-100).`,
+                `Determine what the image depicts, whether it plausibly matches "${target.canonicalName}" (or authentic scenery/structures at it), and give a confidence score (0-100).`,
                 `CRITICAL MYSTERY RULE: If matchesExpected is false (or confidence < 55), you MUST NOT mention, hint at, or reveal "${target.canonicalName}" anywhere in detectedLandmark, historicalSignificance, culturalInformation, or feedback. Leave historicalSignificance and culturalInformation brief and general when unmatched.`,
                 `Only reveal authentic historical and cultural significance of "${target.canonicalName}" when matchesExpected is true.`,
               ].join('\n'),
@@ -877,11 +900,15 @@ export function createApiApp(): express.Express {
       };
 
       const checkpointUnlocked = Boolean(gpsOk && analysis.matchesExpected && analysis.confidence >= 55);
+      if (checkpointUnlocked && actorKey) {
+        worldStore.markClaimedCheckpoint(actorKey, target.id);
+      }
 
       res.json({
         ...analysis,
         gpsVerified: gpsOk,
         distanceMeters,
+        requiredRadiusMeters: effectiveRadiusMeters,
         xpAwarded: checkpointUnlocked ? xpAwarded : 0,
         stampCode: checkpointUnlocked ? target.stampCode : null,
         historyExplanation: checkpointUnlocked
@@ -946,21 +973,21 @@ export function createApiApp(): express.Express {
       }
 
       const contextSummary = [
-        `You are QuestBot, the friendly Himalayan expedition guide for Darjeeling Quest AI.`,
+        `You are the Cloudspire AI Guide, the helpful Himalayan expedition assistant for CLOUDSPIRE – DARJEELING.`,
         `Respond strictly in ${langName}.`,
-        `Player progress: ${unlockedCount}/${totalSites} stamps unlocked.`,
+        `Player progress: ${unlockedCount}/${totalSites} mysteries verified.`,
         liveWeatherNote,
         activeLocation
           ? isUnlocked
-            ? `Player has unlocked: ${activeLocation.canonicalName}. Feel free to share rich verified heritage stories about it.`
-            : `Player is currently investigating a HIDDEN MYSTERY CHECKPOINT (secret target: ${activeLocation.canonicalName}). CRITICAL RULE: NEVER reveal, spell out, or name "${activeLocation.canonicalName}" or its exact GPS coordinates. Only offer poetic clues and encourage them to visit and submit a photo via "Verify Location".`
+            ? `Player has unlocked: ${activeLocation.canonicalName}. Feel free to share rich verified heritage stories, route tips, and highlights.`
+            : `Player is currently investigating a HIDDEN MYSTERY CHECKPOINT (secret target: ${activeLocation.canonicalName}). CRITICAL RULE: NEVER reveal, spell out, or name "${activeLocation.canonicalName}" or its exact GPS coordinates. Only offer poetic clues and encourage them to solve the clue first, then travel within 100 m and verify a destination photo.`
           : 'No specific destination selected yet.',
         `Only share verified, accurate history and safe Darjeeling tourism advice. Never fabricate historical dates or monuments. Keep replies concise (under 110 words) and helpful.`,
       ].join('\n');
 
       const recentHistory = history
         .slice(-6)
-        .map((h) => `${h.role === 'user' ? 'Explorer' : 'QuestBot'}: ${h.text}`)
+        .map((h) => `${h.role === 'user' ? 'Explorer' : 'Guide'}: ${h.text}`)
         .join('\n');
 
       const response = await generateContentWithRetry(ai, {
@@ -971,8 +998,18 @@ export function createApiApp(): express.Express {
         },
       });
 
+      const replyText = (response.text ?? '').trim();
+      if (!replyText) {
+        res.status(502).json({
+          error: 'Cloudspire AI returned an empty reply. Please try sending your question again.',
+          code: 'EMPTY_RESPONSE',
+          retryable: true,
+        });
+        return;
+      }
+
       res.json({
-        reply: (response.text ?? '').trim(),
+        reply: replyText,
         language,
       });
     } catch (err) {
@@ -988,7 +1025,7 @@ export function createApiApp(): express.Express {
   });
 
   app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
-    console.error('[DarjeelingQuestAPI] Unhandled error:', err);
+    console.error('[CloudspireAPI] Unhandled error:', err);
     if (!res.headersSent) {
       res.status(500).json({
         error: err instanceof Error ? err.message : 'Internal server error.',

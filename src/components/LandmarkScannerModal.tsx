@@ -3,7 +3,9 @@ import jsQR from 'jsqr';
 import {
   Camera,
   CheckCircle2,
+  ImagePlus,
   LocateFixed,
+  Lock,
   QrCode,
   ShieldCheck,
   StopCircle,
@@ -13,7 +15,7 @@ import {
 } from 'lucide-react';
 import { logSubmissionToFirestore } from '../lib/firebase';
 import { useQuestStore } from '../store/questStore';
-import { calculateDistanceMeters } from '../utils/questLogic';
+import { calculateDistanceMeters, normalizeDifficulty } from '../utils/questLogic';
 import { playTreasureFanfare } from '../utils/soundEffects';
 
 interface LandmarkScannerModalProps {
@@ -29,6 +31,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
 }) => {
   const {
     player,
+    preferredDifficulty,
     locations,
     selectedLocationId,
     activeRiddle,
@@ -41,7 +44,8 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
     completeDailyChallenge,
   } = useQuestStore();
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraFileInputRef = useRef<HTMLInputElement | null>(null);
+  const galleryFileInputRef = useRef<HTMLInputElement | null>(null);
   const qrFileInputRef = useRef<HTMLInputElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -76,11 +80,13 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
   const displayTargetName = isTargetUnlocked
     ? targetLocation.name
     : `Mystery Checkpoint #${targetLocation.order}`;
+  const effectiveRadiusMeters = Math.min(100, targetLocation.checkpointRadiusMeters || 100);
   const liveDistanceMeters = playerCoords
     ? calculateDistanceMeters(playerCoords, targetLocation.coords)
     : null;
   const insideGeofence =
-    liveDistanceMeters !== null && liveDistanceMeters <= targetLocation.checkpointRadiusMeters;
+    liveDistanceMeters !== null && liveDistanceMeters <= effectiveRadiusMeters;
+  const photoAttachmentUnlocked = insideGeofence && !isTargetUnlocked;
 
   const stopCamera = useCallback(() => {
     if (rafRef.current !== null) {
@@ -104,6 +110,8 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
       setCameraError(null);
       setQrMessage(null);
       setQrDetectedToken(null);
+      setScanResult(null);
+      setPreviewDataUrl(null);
     } else {
       stopCamera();
     }
@@ -114,6 +122,46 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
       stopCamera();
     };
   }, [stopCamera]);
+
+  // Live continuous GPS tracking while modal is open
+  useEffect(() => {
+    if (!open) return;
+    if (typeof navigator === 'undefined' || !navigator.geolocation) return;
+
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        setPlayerCoords(
+          {
+            lat: pos.coords.latitude,
+            lng: pos.coords.longitude,
+            accuracyMeters: Math.round(pos.coords.accuracy),
+          },
+          null
+        );
+      },
+      () => {
+        // Explicit button handles user-facing permission errors
+      },
+      { enableHighAccuracy: true, timeout: 12_000, maximumAge: 4_000 }
+    );
+
+    return () => {
+      navigator.geolocation.clearWatch(watchId);
+    };
+  }, [open, setPlayerCoords]);
+
+  // Escape key closes modal
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        stopCamera();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose, stopCamera]);
 
   const requestLiveGps = useCallback(() => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
@@ -138,12 +186,12 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
         setLockingGps(false);
         const msg =
           err.code === err.PERMISSION_DENIED
-            ? 'Location permission declined. Allow GPS in browser settings to verify on-site.'
+            ? 'Location permission declined. Allow GPS in browser settings to verify on-site within 100m.'
             : 'Unable to lock GPS right now. Step outdoors and try again.';
         setPlayerCoords(null, msg);
         setError(msg);
       },
-      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 5_000 }
+      { enableHighAccuracy: true, timeout: 10_000, maximumAge: 4_000 }
     );
   }, [setPlayerCoords]);
 
@@ -178,7 +226,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
           markRiddleSolved(targetLocation.id);
           stopCamera();
           setQrMessage(
-            `Plaque QR & GPS verified for ${displayTargetName}! Now capture or upload a photo of the location to earn your XP credit.`
+            `Plaque QR & 100m GPS verified for ${displayTargetName}! Submit a photo of the destination below to complete this mystery and claim your credits.`
           );
           setMode('photo');
         } else {
@@ -239,10 +287,18 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
   if (!open) return null;
 
   const startLiveCamera = async () => {
+    if (mode === 'photo' && !photoAttachmentUnlocked) {
+      setError(
+        isTargetUnlocked
+          ? 'This mystery is already verified. Duplicate credit claims are blocked.'
+          : `Move within ${effectiveRadiusMeters}m of this destination to unlock photo capture.`
+      );
+      return;
+    }
     setCameraError(null);
     setError(null);
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-      setCameraError('Live camera is unavailable in this browser. Upload a photo instead.');
+      setCameraError('Live camera is unavailable in this browser. Use Camera Shot or Upload from Gallery instead.');
       return;
     }
     try {
@@ -260,7 +316,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
         }
       });
     } catch {
-      setCameraError('Camera permission denied or no camera device detected. Upload a photo instead.');
+      setCameraError('Camera permission denied or no camera detected. Use Upload from Gallery instead.');
     }
   };
 
@@ -282,7 +338,16 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
+    if (!photoAttachmentUnlocked) {
+      setError(
+        isTargetUnlocked
+          ? 'This mystery is already verified. Duplicate credit claims are prevented.'
+          : `Photo attachment unlocks only within ${effectiveRadiusMeters}m of the destination.`
+      );
+      return;
+    }
     stopCamera();
     setMimeType(file.type || 'image/jpeg');
     setScanResult(null);
@@ -298,6 +363,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
 
   const handleQrImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setError(null);
     const img = new Image();
@@ -324,8 +390,14 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
   };
 
   const handleAnalyzePhoto = async () => {
-    if (!playerCoords) {
-      setError('Live GPS must be locked at the checkpoint before submitting a photo.');
+    if (isTargetUnlocked) {
+      setError('This mystery is already verified and credited. Duplicate rewards are prevented.');
+      return;
+    }
+    if (!playerCoords || !insideGeofence) {
+      setError(
+        `Reach within ${effectiveRadiusMeters}m of the destination with Live GPS active before verifying a photograph.`
+      );
       return;
     }
     if (!previewDataUrl) {
@@ -337,6 +409,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
     try {
       const hintsUsed =
         activeRiddle?.locationId === targetLocation.id ? activeRiddle.hintsRevealed.length : 0;
+      const difficultyToUse = normalizeDifficulty(player?.difficulty || preferredDifficulty || 'Hard');
       const res = await fetch('/api/landmarks/scan', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -344,11 +417,12 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
           locationId: targetLocation.id,
           imageBase64: previewDataUrl,
           mimeType,
-          difficulty: player?.difficulty || 'Explorer',
+          difficulty: difficultyToUse,
           hintsUsed,
           streakDays: player?.streakDays || 1,
           playerCoords,
           username: player?.username || 'Explorer',
+          uid: player?.uid || '',
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -359,7 +433,11 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
           status: 'rejected',
           distanceMeters: data.distanceMeters,
         }).catch(() => {});
-        setError(data.error || 'Gemini Landmark Scanner failed.');
+        setError(
+          res.status === 409 || data.duplicateReward
+            ? 'You have already photo-verified this mystery. Duplicate credit claims are blocked.'
+            : data.error || 'Gemini Landmark Scanner failed.'
+        );
         return;
       }
       setScanResult(data);
@@ -396,6 +474,12 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="scanner-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          stopCamera();
+          onClose();
+        }
+      }}
     >
       <div className="w-full max-w-xl rounded-2xl bg-[#F5F1E8] dark:bg-[#0B1416] border border-[#102E2A]/20 dark:border-white/15 p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#102E2A]/15 dark:border-white/10">
@@ -406,7 +490,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
               <Camera className="w-5 h-5 text-[#FFB800]" />
             )}
             <h2 id="scanner-modal-title" className="text-lg font-bold">
-              {mode === 'qr' ? 'Checkpoint QR Check-In' : 'Verify Location'} — {displayTargetName}
+              {mode === 'qr' ? 'Checkpoint QR Check-In' : 'Photo Verification'} — {displayTargetName}
             </h2>
           </div>
           <button
@@ -422,32 +506,38 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
           </button>
         </div>
 
-        {/* Real-World GPS Proximity Strip */}
+        {/* Real-World 100m GPS Proximity Strip */}
         <div
           className={`mt-4 p-3 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 ${
-            insideGeofence
+            isTargetUnlocked
               ? 'bg-[#10B981]/12 border-[#10B981]/35 text-[#10B981]'
-              : 'bg-amber-500/10 border-amber-500/35 text-amber-700 dark:text-amber-300'
+              : insideGeofence
+                ? 'bg-[#10B981]/12 border-[#10B981]/35 text-[#10B981]'
+                : 'bg-amber-500/10 border-amber-500/35 text-amber-700 dark:text-amber-300'
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
             <LocateFixed className="w-4 h-4 shrink-0" />
             <span>
-              {!playerCoords
-                ? 'Live GPS not locked yet. Lock your device coordinates to verify real-world arrival.'
-                : insideGeofence
-                  ? `GPS verified inside geofence (${liveDistanceMeters}m from checkpoint).`
-                  : `GPS locked ${liveDistanceMeters}m away — must be within ${targetLocation.checkpointRadiusMeters}m to unlock.`}
+              {isTargetUnlocked
+                ? `${targetLocation.name} is already photo-verified. Credits awarded once (duplicate rewards blocked).`
+                : !playerCoords
+                  ? `Live GPS required. Photo attachment unlocks automatically once you are within ${effectiveRadiusMeters}m.`
+                  : insideGeofence
+                    ? `Inside ${effectiveRadiusMeters}m zone (${liveDistanceMeters}m away) — Photo attachment unlocked!`
+                    : `Currently ${liveDistanceMeters}m away — reach within ${effectiveRadiusMeters}m to unlock photo capture & gallery upload.`}
             </span>
           </div>
-          <button
-            type="button"
-            disabled={lockingGps}
-            onClick={requestLiveGps}
-            className="px-3 py-1.5 rounded-lg bg-[#FFB800] text-[#030712] font-bold text-[11px] hover:bg-[#e5a600] disabled:opacity-60 whitespace-nowrap shrink-0"
-          >
-            {lockingGps ? 'Locating...' : playerCoords ? 'Refresh GPS' : 'Enable Live GPS'}
-          </button>
+          {!isTargetUnlocked && (
+            <button
+              type="button"
+              disabled={lockingGps}
+              onClick={requestLiveGps}
+              className="px-3 py-1.5 rounded-lg bg-[#FFB800] text-[#030712] font-bold text-[11px] hover:bg-[#e5a600] disabled:opacity-60 whitespace-nowrap shrink-0"
+            >
+              {lockingGps ? 'Locating...' : playerCoords ? 'Refresh GPS' : 'Enable Live GPS'}
+            </button>
+          )}
         </div>
 
         {/* Mode Switcher: AI Landmark Photo vs Live QR Code */}
@@ -466,7 +556,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
             }`}
           >
             <Camera className="w-3.5 h-3.5" />
-            AI Landmark Photo
+            Photo Verification
           </button>
           <button
             type="button"
@@ -497,99 +587,150 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
               />
               <span>
                 <ShieldCheck className="w-3.5 h-3.5 inline mr-1 text-[#10B981]" />
-                I consent to analyzing this landmark photograph with Gemini Vision combined with my GPS checkpoint coordinates.
+                I consent to verifying this destination photograph with Gemini Vision combined with my 100m GPS checkpoint coordinates.
               </span>
             </label>
 
+            {/* Camera Input (capture=environment) & Gallery Input (without capture) */}
             <input
-              ref={fileInputRef}
+              ref={cameraFileInputRef}
               type="file"
               accept="image/*"
               capture="environment"
               onChange={handleFileChange}
               className="hidden"
             />
+            <input
+              ref={galleryFileInputRef}
+              type="file"
+              accept="image/*"
+              onChange={handleFileChange}
+              className="hidden"
+            />
 
-            <div className="border-2 border-dashed border-[#102E2A]/25 dark:border-white/20 rounded-xl p-5 text-center space-y-3">
-              {cameraActive ? (
-                <div className="space-y-3">
-                  <video
-                    ref={videoRef}
-                    playsInline
-                    muted
-                    autoPlay
-                    className="w-full max-h-64 rounded-lg bg-black object-cover"
-                  />
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    <button
-                      type="button"
-                      onClick={capturePhotoFromVideo}
-                      className="px-4 py-2 rounded-lg bg-[#FFB800] text-[#030712] text-xs font-bold inline-flex items-center gap-1.5"
-                    >
-                      <Camera className="w-3.5 h-3.5" />
-                      Capture Photo
-                    </button>
-                    <button
-                      type="button"
-                      onClick={stopCamera}
-                      className="px-3 py-2 rounded-lg border border-[#102E2A]/20 dark:border-white/20 text-xs font-semibold inline-flex items-center gap-1.5"
-                    >
-                      <StopCircle className="w-3.5 h-3.5 text-red-500" />
-                      Stop Camera
-                    </button>
+            {!photoAttachmentUnlocked ? (
+              <div className="border-2 border-dashed border-[#102E2A]/25 dark:border-white/20 rounded-xl p-6 text-center space-y-3 bg-[#102E2A]/5 dark:bg-white/[0.02]">
+                {isTargetUnlocked ? (
+                  <>
+                    <CheckCircle2 className="w-9 h-9 mx-auto text-[#10B981]" />
+                    <p className="text-sm font-bold text-[#10B981]">
+                      Mystery Completed & Verified
+                    </p>
+                    <p className="text-xs text-[#030712]/70 dark:text-[#F5F1E8]/70 max-w-md mx-auto">
+                      Credits and your badge progress stamp for {targetLocation.name} have already been recorded. Duplicate submissions are locked to keep rankings fair.
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <Lock className="w-9 h-9 mx-auto text-[#FFB800]" />
+                    <p className="text-sm font-bold">
+                      Photo Attachment Locked Outside {effectiveRadiusMeters}m
+                    </p>
+                    <p className="text-xs text-[#030712]/70 dark:text-[#F5F1E8]/70 max-w-md mx-auto">
+                      {!playerCoords
+                        ? `Enable Live GPS above so we can confirm you are within ${effectiveRadiusMeters} metres of the checkpoint.`
+                        : `You are currently ${liveDistanceMeters}m away. Walk, ride, or drive to within ${effectiveRadiusMeters}m using the map route to unlock Camera & Gallery upload.`}
+                    </p>
+                  </>
+                )}
+              </div>
+            ) : (
+              <div className="border-2 border-dashed border-[#10B981]/40 rounded-xl p-5 text-center space-y-3">
+                {cameraActive ? (
+                  <div className="space-y-3">
+                    <video
+                      ref={videoRef}
+                      playsInline
+                      muted
+                      autoPlay
+                      className="w-full max-h-64 rounded-lg bg-black object-cover"
+                    />
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={capturePhotoFromVideo}
+                        className="px-4 py-2 rounded-lg bg-[#FFB800] text-[#030712] text-xs font-bold inline-flex items-center gap-1.5"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        Capture Photo
+                      </button>
+                      <button
+                        type="button"
+                        onClick={stopCamera}
+                        className="px-3 py-2 rounded-lg border border-[#102E2A]/20 dark:border-white/20 text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <StopCircle className="w-3.5 h-3.5 text-red-500" />
+                        Stop Camera
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ) : previewDataUrl ? (
-                <div className="space-y-3">
-                  <img
-                    src={previewDataUrl}
-                    alt="Captured landmark preview"
-                    className="mx-auto max-h-56 rounded-lg object-cover"
-                  />
-                  <div className="flex flex-wrap items-center justify-center gap-3 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => void startLiveCamera()}
-                      className="font-medium text-[#10B981] hover:underline"
-                    >
-                      Retake with Camera
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="font-medium text-[#FFB800] hover:underline"
-                    >
-                      Choose Another File
-                    </button>
+                ) : previewDataUrl ? (
+                  <div className="space-y-3">
+                    <img
+                      src={previewDataUrl}
+                      alt="Captured landmark preview"
+                      className="mx-auto max-h-56 rounded-lg object-cover"
+                    />
+                    <div className="flex flex-wrap items-center justify-center gap-3 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => void startLiveCamera()}
+                        className="font-medium text-[#10B981] hover:underline"
+                      >
+                        Live Camera
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => cameraFileInputRef.current?.click()}
+                        className="font-medium text-[#FFB800] hover:underline"
+                      >
+                        Camera Shot
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => galleryFileInputRef.current?.click()}
+                        className="font-medium text-[#8B5CF6] hover:underline"
+                      >
+                        Pick from Gallery
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ) : (
-                <div className="space-y-3 py-3">
-                  <Upload className="w-8 h-8 mx-auto text-[#FFB800]" />
-                  <p className="text-sm font-medium">
-                    Capture live with your camera or upload a Darjeeling landmark photo
-                  </p>
-                  <div className="flex flex-wrap items-center justify-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void startLiveCamera()}
-                      className="px-4 py-2 rounded-lg bg-[#FFB800] text-[#030712] text-xs font-bold inline-flex items-center gap-1.5"
-                    >
-                      <Video className="w-3.5 h-3.5" />
-                      Start Live Camera
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="px-4 py-2 rounded-lg bg-[#102E2A] text-[#F5F1E8] dark:bg-white/15 text-xs font-semibold inline-flex items-center gap-1.5"
-                    >
-                      <Upload className="w-3.5 h-3.5" />
-                      Upload Photo
-                    </button>
+                ) : (
+                  <div className="space-y-3 py-2">
+                    <Upload className="w-8 h-8 mx-auto text-[#10B981]" />
+                    <p className="text-sm font-medium">
+                      You’re within {effectiveRadiusMeters}m! Capture a live photo or choose one from your gallery
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => void startLiveCamera()}
+                        className="px-3.5 py-2 rounded-lg bg-[#FFB800] text-[#030712] text-xs font-bold inline-flex items-center gap-1.5"
+                      >
+                        <Video className="w-3.5 h-3.5" />
+                        Live Camera
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => cameraFileInputRef.current?.click()}
+                        className="px-3.5 py-2 rounded-lg bg-[#102E2A] text-[#F5F1E8] dark:bg-white/15 text-xs font-semibold inline-flex items-center gap-1.5"
+                      >
+                        <Camera className="w-3.5 h-3.5" />
+                        Camera Shot
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => galleryFileInputRef.current?.click()}
+                        className="px-3.5 py-2 rounded-lg border border-[#102E2A]/25 dark:border-white/20 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-black/5 dark:hover:bg-white/10"
+                      >
+                        <ImagePlus className="w-3.5 h-3.5 text-[#10B981]" />
+                        Upload from Gallery
+                      </button>
+                    </div>
                   </div>
-                </div>
-              )}
-            </div>
+                )}
+              </div>
+            )}
 
             {cameraError && (
               <div className="p-2.5 rounded-lg bg-amber-500/15 border border-amber-500/30 text-xs text-amber-600 dark:text-amber-300">
@@ -599,11 +740,11 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
 
             <button
               type="button"
-              disabled={!consentAccepted || !previewDataUrl || !playerCoords || scanning}
+              disabled={!consentAccepted || !previewDataUrl || !photoAttachmentUnlocked || scanning}
               onClick={handleAnalyzePhoto}
               className="w-full py-2.5 rounded-lg bg-[#10B981] text-[#030712] font-semibold text-sm hover:bg-[#0ea572] disabled:opacity-50 transition-colors"
             >
-              {scanning ? 'Verifying Location Photo...' : 'Submit Photo & Claim Credit'}
+              {scanning ? 'Verifying Location Photo...' : 'Verify Photo & Claim Credits'}
             </button>
           </div>
         ) : (
@@ -612,7 +753,6 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
               ref={qrFileInputRef}
               type="file"
               accept="image/*"
-              capture="environment"
               onChange={handleQrImageUpload}
               className="hidden"
             />
@@ -691,7 +831,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
         {error && (
           <div className="mt-4 p-3 rounded-lg bg-red-500/15 border border-red-500/30 text-xs text-red-500 flex items-center justify-between gap-2">
             <span>{error}</span>
-            {mode === 'photo' && previewDataUrl && (
+            {mode === 'photo' && previewDataUrl && photoAttachmentUnlocked && (
               <button
                 type="button"
                 onClick={handleAnalyzePhoto}
@@ -727,8 +867,8 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
               />
               <span>
                 {scanResult.checkpointUnlocked
-                  ? `Photo verified! Earned +${scanResult.xpAwarded ?? targetLocation.baseXp} XP credit & unlocked passport stamp.`
-                  : 'Submitted photo did not clearly match this mystery checkpoint yet. Try another angle at the landmark.'}
+                  ? `Photo verified! Earned +${scanResult.xpAwarded ?? targetLocation.baseXp} Credits & unlocked your mystery badge progress.`
+                  : 'Submitted photo did not match this mystery checkpoint yet. Try another clear angle at the landmark.'}
               </span>
             </div>
           </div>

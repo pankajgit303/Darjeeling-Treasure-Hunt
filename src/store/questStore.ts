@@ -35,7 +35,7 @@ import {
   TeamInfo,
   ThemeMode,
 } from '../types/quest';
-import { calculateLevelFromXp } from '../utils/questLogic';
+import { calculateLevelFromXp, normalizeDifficulty } from '../utils/questLogic';
 
 export interface TreasureUnlockPayload {
   location: DestinationLocation;
@@ -54,6 +54,7 @@ interface QuestStoreState {
   authFlowInProgress: boolean;
   soundMuted: boolean;
   authModalOpen: boolean;
+  settingsModalOpen: boolean;
   questBotOpen: boolean;
   offlineCluesSaved: boolean;
 
@@ -65,6 +66,7 @@ interface QuestStoreState {
   selectedLocationId: string;
   activeRiddle: ActiveRiddleState | null;
   solvedRiddleIds: string[];
+  solvedLogicIds: string[];
   stamps: PassportStamp[];
   dailyChallenges: DailyChallenge[];
   leaderboard: LeaderboardEntry[];
@@ -86,6 +88,7 @@ interface QuestStoreState {
   setAuthFlowInProgress: (inProgress: boolean) => void;
   toggleSoundMuted: () => void;
   setAuthModalOpen: (open: boolean) => void;
+  setSettingsModalOpen: (open: boolean) => void;
   setQuestBotOpen: (open: boolean) => void;
   setLiveConditions: (conditions: LiveWeatherConditions | null) => void;
   hydrateWorldData: () => Promise<void>;
@@ -110,11 +113,11 @@ interface QuestStoreState {
   setPlayerCoords: (coords: Coordinates | null, error?: string | null) => void;
 
   unlockCheckpoint: (payload: TreasureUnlockPayload) => void;
+  completeLogicChallenge: (challengeId: string, xpReward: number) => boolean;
   dismissTreasureModal: () => void;
   completeDailyChallenge: (targetType: DailyChallenge['targetType']) => void;
   saveOfflineClues: () => void;
 
-  // Admin & live sync actions
   setLocationsFromLiveSync: (locations: DestinationLocation[]) => void;
   addOrUpdateLocation: (loc: DestinationLocation) => void;
   deleteLocation: (locationId: string) => void;
@@ -126,16 +129,42 @@ interface QuestStoreState {
   resolveSuspiciousLog: (logId: string) => void;
 }
 
-function buildDefaultRiddle(loc: DestinationLocation, difficulty: DifficultyLevel, language: LanguageCode): ActiveRiddleState {
+function buildDefaultRiddle(
+  loc: DestinationLocation,
+  difficulty: DifficultyLevel,
+  language: LanguageCode
+): ActiveRiddleState {
+  const safeDiff = normalizeDifficulty(difficulty);
   return {
     locationId: loc.id,
-    difficulty,
+    difficulty: safeDiff,
     language,
-    prompt: loc.defaultRiddles[difficulty],
+    prompt: loc.defaultRiddles[safeDiff] || loc.defaultRiddles.Hard || loc.defaultRiddles.Easy,
     hintsRevealed: [],
     isAiGenerated: false,
-    riddleId: `curated-${loc.id}-${difficulty}`,
+    riddleId: `curated-${loc.id}-${safeDiff}`,
   };
+}
+
+function normalizeLocationsList(locs: DestinationLocation[]): DestinationLocation[] {
+  const defaultMap = new Map(DARJEELING_LOCATIONS.map((d) => [d.id, d]));
+  return locs.map((loc) => {
+    const def = defaultMap.get(loc.id);
+    const rawRiddles = loc.defaultRiddles as unknown as Record<string, string> | undefined;
+    const normalizedDiff = normalizeDifficulty(loc.difficulty);
+    return {
+      ...loc,
+      difficulty: normalizedDiff,
+      checkpointRadiusMeters: def
+        ? 100
+        : Math.min(100, Math.max(20, Number(loc.checkpointRadiusMeters) || 100)),
+      defaultRiddles: {
+        Easy: rawRiddles?.Easy || rawRiddles?.Beginner || def?.defaultRiddles.Easy || '',
+        Hard: rawRiddles?.Hard || rawRiddles?.Explorer || def?.defaultRiddles.Hard || '',
+        Extreme: rawRiddles?.Extreme || rawRiddles?.Legendary || def?.defaultRiddles.Extreme || '',
+      },
+    };
+  });
 }
 
 function postLeaderboardEntry(entry: LeaderboardEntry) {
@@ -157,17 +186,19 @@ export const useQuestStore = create<QuestStoreState>()(
       authFlowInProgress: false,
       soundMuted: false,
       authModalOpen: false,
+      settingsModalOpen: false,
       questBotOpen: false,
       offlineCluesSaved: false,
 
       player: null,
-      preferredDifficulty: 'Explorer',
+      preferredDifficulty: 'Hard',
       preferredLanguage: 'en',
       locations: DARJEELING_LOCATIONS,
       locationsLiveSynced: false,
-      selectedLocationId: DARJEELING_LOCATIONS[1].id,
-      activeRiddle: buildDefaultRiddle(DARJEELING_LOCATIONS[1], 'Explorer', 'en'),
+      selectedLocationId: DARJEELING_LOCATIONS[0].id,
+      activeRiddle: buildDefaultRiddle(DARJEELING_LOCATIONS[0], 'Hard', 'en'),
       solvedRiddleIds: [],
+      solvedLogicIds: [],
       stamps: [],
       dailyChallenges: INITIAL_DAILY_CHALLENGES,
       leaderboard: [],
@@ -189,6 +220,7 @@ export const useQuestStore = create<QuestStoreState>()(
       setAuthFlowInProgress: (authFlowInProgress) => set({ authFlowInProgress }),
       toggleSoundMuted: () => set((s) => ({ soundMuted: !s.soundMuted })),
       setAuthModalOpen: (authModalOpen) => set({ authModalOpen }),
+      setSettingsModalOpen: (settingsModalOpen) => set({ settingsModalOpen }),
       setQuestBotOpen: (questBotOpen) => set({ questBotOpen }),
       setLiveConditions: (liveConditions) => set({ liveConditions }),
 
@@ -203,24 +235,34 @@ export const useQuestStore = create<QuestStoreState>()(
 
         const patch: Partial<QuestStoreState> = {};
 
-        const locRes = results[0].status === 'fulfilled' ? (results[0].value as { locations?: DestinationLocation[] } | null) : null;
+        const locRes =
+          results[0].status === 'fulfilled'
+            ? (results[0].value as { locations?: DestinationLocation[] } | null)
+            : null;
         if (locRes?.locations && locRes.locations.length > 0 && !get().locationsLiveSynced) {
-          patch.locations = locRes.locations;
+          const normalized = normalizeLocationsList(locRes.locations);
+          patch.locations = normalized;
           const currentSelected = get().selectedLocationId;
-          if (!locRes.locations.some((l) => l.id === currentSelected)) {
-            patch.selectedLocationId = locRes.locations[0].id;
-            const diff = get().player?.difficulty || get().preferredDifficulty;
+          if (!normalized.some((l) => l.id === currentSelected)) {
+            patch.selectedLocationId = normalized[0].id;
+            const diff = normalizeDifficulty(get().player?.difficulty || get().preferredDifficulty);
             const lang = get().player?.language || get().preferredLanguage;
-            patch.activeRiddle = buildDefaultRiddle(locRes.locations[0], diff, lang);
+            patch.activeRiddle = buildDefaultRiddle(normalized[0], diff, lang);
           }
         }
 
-        const evtRes = results[1].status === 'fulfilled' ? (results[1].value as { events?: FestivalEvent[] } | null) : null;
+        const evtRes =
+          results[1].status === 'fulfilled'
+            ? (results[1].value as { events?: FestivalEvent[] } | null)
+            : null;
         if (evtRes?.events) {
           patch.events = evtRes.events;
         }
 
-        const lbRes = results[2].status === 'fulfilled' ? (results[2].value as { leaderboard?: LeaderboardEntry[] } | null) : null;
+        const lbRes =
+          results[2].status === 'fulfilled'
+            ? (results[2].value as { leaderboard?: LeaderboardEntry[] } | null)
+            : null;
         if (lbRes?.leaderboard) {
           const currentUid = get().player?.uid;
           patch.leaderboard = lbRes.leaderboard.map((row) => ({
@@ -229,12 +271,16 @@ export const useQuestStore = create<QuestStoreState>()(
           }));
         }
 
-        const logRes = results[3].status === 'fulfilled' ? (results[3].value as { logs?: SuspiciousSubmissionLog[] } | null) : null;
+        const logRes =
+          results[3].status === 'fulfilled'
+            ? (results[3].value as { logs?: SuspiciousSubmissionLog[] } | null)
+            : null;
         if (logRes?.logs) {
           patch.suspiciousLogs = logRes.logs;
         }
 
-        const condRes = results[4].status === 'fulfilled' ? (results[4].value as LiveWeatherConditions | null) : null;
+        const condRes =
+          results[4].status === 'fulfilled' ? (results[4].value as LiveWeatherConditions | null) : null;
         if (condRes && typeof condRes.temperatureC === 'number') {
           patch.liveConditions = condRes;
         }
@@ -256,14 +302,20 @@ export const useQuestStore = create<QuestStoreState>()(
       },
 
       setAuthenticatedPlayer: (profile) => {
+        const normalizedProfile: PlayerProfile = {
+          ...profile,
+          difficulty: normalizeDifficulty(profile.difficulty),
+        };
         const selected =
-          get().locations.find((l) => l.id === get().selectedLocationId) || get().locations[1] || get().locations[0];
+          get().locations.find((l) => l.id === get().selectedLocationId) || get().locations[0];
         set({
-          player: profile,
-          preferredDifficulty: profile.difficulty,
-          preferredLanguage: profile.language,
+          player: normalizedProfile,
+          preferredDifficulty: normalizedProfile.difficulty,
+          preferredLanguage: normalizedProfile.language,
           authModalOpen: false,
-          activeRiddle: selected ? buildDefaultRiddle(selected, profile.difficulty, profile.language) : null,
+          activeRiddle: selected
+            ? buildDefaultRiddle(selected, normalizedProfile.difficulty, normalizedProfile.language)
+            : null,
         });
       },
 
@@ -285,6 +337,7 @@ export const useQuestStore = create<QuestStoreState>()(
           postAuthView: null,
           stamps: [],
           solvedRiddleIds: [],
+          solvedLogicIds: [],
           dailyChallenges: INITIAL_DAILY_CHALLENGES,
           lastTreasureUnlock: null,
           team: null,
@@ -292,20 +345,21 @@ export const useQuestStore = create<QuestStoreState>()(
 
       updateAdventureSettings: (adventureMode, difficulty, language) => {
         const state = get();
+        const safeDiff = normalizeDifficulty(difficulty);
         const nextLang = language ?? state.player?.language ?? state.preferredLanguage ?? 'en';
         const selected =
           state.locations.find((l) => l.id === state.selectedLocationId) || state.locations[0];
         const updatedPlayer = state.player
-          ? { ...state.player, adventureMode, difficulty, language: nextLang }
+          ? { ...state.player, adventureMode, difficulty: safeDiff, language: nextLang }
           : null;
         set({
           player: updatedPlayer,
-          preferredDifficulty: difficulty,
+          preferredDifficulty: safeDiff,
           preferredLanguage: nextLang,
-          activeRiddle: selected ? buildDefaultRiddle(selected, difficulty, nextLang) : null,
+          activeRiddle: selected ? buildDefaultRiddle(selected, safeDiff, nextLang) : null,
         });
         if (updatedPlayer) {
-          void syncUserProfileToFirestore(updatedPlayer).catch(() => {});
+          void syncUserProfileToFirestore(updatedPlayer, { preferIncomingSettings: true }).catch(() => {});
         }
       },
 
@@ -316,32 +370,34 @@ export const useQuestStore = create<QuestStoreState>()(
           return;
         }
         const cleanName = username.trim().slice(0, 48) || state.player.username;
+        const nextAvatar = avatarUrl !== undefined ? avatarUrl : state.player.avatarUrl;
         const updatedPlayer: PlayerProfile = {
           ...state.player,
           username: cleanName,
-          avatarUrl: avatarUrl !== undefined ? avatarUrl : state.player.avatarUrl,
+          avatarUrl: nextAvatar,
         };
 
         const updatedLeaderboard = state.leaderboard.map((entry) =>
-          entry.uid === updatedPlayer.uid ? { ...entry, username: cleanName } : entry
+          entry.uid === updatedPlayer.uid
+            ? { ...entry, username: cleanName, avatarUrl: nextAvatar }
+            : entry
         );
 
         set({ player: updatedPlayer, leaderboard: updatedLeaderboard });
 
         void updateFirebaseDisplayName(cleanName);
-        void syncUserProfileToFirestore(updatedPlayer).catch(() => {});
-        if (state.stamps.length > 0 || updatedPlayer.xp > 0) {
-          void syncStampAndLeaderboardToFirestore(updatedPlayer, null, state.stamps.length).catch(() => {});
-          postLeaderboardEntry({
-            uid: updatedPlayer.uid,
-            username: updatedPlayer.username,
-            xp: updatedPlayer.xp,
-            level: updatedPlayer.level,
-            stampsCount: state.stamps.length,
-            mode: updatedPlayer.adventureMode,
-            teamName: updatedPlayer.teamName,
-          });
-        }
+        void syncUserProfileToFirestore(updatedPlayer, { preferIncomingSettings: true }).catch(() => {});
+        void syncStampAndLeaderboardToFirestore(updatedPlayer, null, state.stamps.length).catch(() => {});
+        postLeaderboardEntry({
+          uid: updatedPlayer.uid,
+          username: updatedPlayer.username,
+          avatarUrl: updatedPlayer.avatarUrl,
+          xp: updatedPlayer.xp,
+          level: updatedPlayer.level,
+          stampsCount: state.stamps.length,
+          mode: updatedPlayer.adventureMode,
+          teamName: updatedPlayer.teamName,
+        });
       },
 
       createTeam: async (teamName) => {
@@ -374,7 +430,7 @@ export const useQuestStore = create<QuestStoreState>()(
           };
           set({ team: createdTeam, player: nextPlayer });
           void syncTeamToFirestore(createdTeam).catch(() => {});
-          void syncUserProfileToFirestore(nextPlayer).catch(() => {});
+          void syncUserProfileToFirestore(nextPlayer, { preferIncomingSettings: true }).catch(() => {});
           return { ok: true };
         } catch {
           return { ok: false, error: 'Unable to reach squad server.' };
@@ -410,7 +466,7 @@ export const useQuestStore = create<QuestStoreState>()(
             teamName: joinedTeam.name,
           };
           set({ team: joinedTeam, player: nextPlayer });
-          void syncUserProfileToFirestore(nextPlayer).catch(() => {});
+          void syncUserProfileToFirestore(nextPlayer, { preferIncomingSettings: true }).catch(() => {});
           return { ok: true };
         } catch {
           return { ok: false, error: 'Unable to reach squad server.' };
@@ -421,7 +477,7 @@ export const useQuestStore = create<QuestStoreState>()(
         set((state) => {
           const loc = state.locations.find((l) => l.id === locationId);
           if (!loc) return state;
-          const diff = state.player?.difficulty || state.preferredDifficulty || 'Explorer';
+          const diff = normalizeDifficulty(state.player?.difficulty || state.preferredDifficulty || 'Hard');
           const lang = state.player?.language || state.preferredLanguage || 'en';
           return {
             selectedLocationId: locationId,
@@ -459,20 +515,21 @@ export const useQuestStore = create<QuestStoreState>()(
           return;
         }
         const alreadyUnlocked = state.stamps.some((s) => s.locationId === payload.location.id);
-        const newStamp: PassportStamp | null = alreadyUnlocked
-          ? null
-          : {
-              locationId: payload.location.id,
-              locationName: payload.location.name,
-              stampCode: payload.stampCode,
-              unlockedAt: new Date().toISOString(),
-              xpAwarded: payload.xpAwarded,
-              method: payload.method,
-              elevationMeters: payload.location.elevationMeters,
-            };
+        if (alreadyUnlocked) {
+          return;
+        }
+        const newStamp: PassportStamp = {
+          locationId: payload.location.id,
+          locationName: payload.location.name,
+          stampCode: payload.stampCode,
+          unlockedAt: new Date().toISOString(),
+          xpAwarded: payload.xpAwarded,
+          method: payload.method,
+          elevationMeters: payload.location.elevationMeters,
+        };
 
-        const nextStamps = newStamp ? [...state.stamps, newStamp] : state.stamps;
-        const gainedXp = alreadyUnlocked ? 0 : payload.xpAwarded;
+        const nextStamps = [...state.stamps, newStamp];
+        const gainedXp = payload.xpAwarded;
         const nextXp = state.player.xp + gainedXp;
         const nextLevel = calculateLevelFromXp(nextXp);
         const updatedPlayer: PlayerProfile = {
@@ -484,6 +541,7 @@ export const useQuestStore = create<QuestStoreState>()(
         const lbEntry: LeaderboardEntry = {
           uid: updatedPlayer.uid,
           username: updatedPlayer.username,
+          avatarUrl: updatedPlayer.avatarUrl,
           xp: updatedPlayer.xp,
           level: updatedPlayer.level,
           stampsCount: nextStamps.length,
@@ -507,11 +565,52 @@ export const useQuestStore = create<QuestStoreState>()(
             : state.team,
         });
 
-        if (newStamp) {
-          postLeaderboardEntry({ ...lbEntry, isCurrentUser: undefined });
-          void syncStampAndLeaderboardToFirestore(updatedPlayer, newStamp, nextStamps.length).catch(() => {});
-          void syncUserProfileToFirestore(updatedPlayer).catch(() => {});
+        postLeaderboardEntry({ ...lbEntry, isCurrentUser: undefined });
+        void syncStampAndLeaderboardToFirestore(updatedPlayer, newStamp, nextStamps.length).catch(() => {});
+        void syncUserProfileToFirestore(updatedPlayer).catch(() => {});
+      },
+
+      completeLogicChallenge: (challengeId, xpReward) => {
+        const state = get();
+        if (state.solvedLogicIds.includes(challengeId)) {
+          return false;
         }
+        const nextSolved = [...state.solvedLogicIds, challengeId];
+        if (!state.player) {
+          set({ solvedLogicIds: nextSolved });
+          return true;
+        }
+        const safeBonus = Math.max(0, Math.round(xpReward));
+        const nextXp = state.player.xp + safeBonus;
+        const updatedPlayer: PlayerProfile = {
+          ...state.player,
+          xp: nextXp,
+          level: calculateLevelFromXp(nextXp),
+        };
+        const lbEntry: LeaderboardEntry = {
+          uid: updatedPlayer.uid,
+          username: updatedPlayer.username,
+          avatarUrl: updatedPlayer.avatarUrl,
+          xp: updatedPlayer.xp,
+          level: updatedPlayer.level,
+          stampsCount: state.stamps.length,
+          mode: updatedPlayer.adventureMode,
+          teamName: updatedPlayer.teamName,
+          isCurrentUser: true,
+        };
+        const filteredBoard = state.leaderboard.filter((e) => e.uid !== updatedPlayer.uid);
+        const nextLeaderboard = [...filteredBoard, lbEntry].sort((a, b) => b.xp - a.xp);
+
+        set({
+          solvedLogicIds: nextSolved,
+          player: updatedPlayer,
+          leaderboard: nextLeaderboard,
+        });
+
+        postLeaderboardEntry({ ...lbEntry, isCurrentUser: undefined });
+        void syncUserProfileToFirestore(updatedPlayer).catch(() => {});
+        void syncStampAndLeaderboardToFirestore(updatedPlayer, null, state.stamps.length).catch(() => {});
+        return true;
       },
 
       dismissTreasureModal: () => set({ lastTreasureUnlock: null }),
@@ -546,6 +645,7 @@ export const useQuestStore = create<QuestStoreState>()(
           postLeaderboardEntry({
             uid: updatedPlayer.uid,
             username: updatedPlayer.username,
+            avatarUrl: updatedPlayer.avatarUrl,
             xp: updatedPlayer.xp,
             level: updatedPlayer.level,
             stampsCount: state.stamps.length,
@@ -561,13 +661,13 @@ export const useQuestStore = create<QuestStoreState>()(
 
       setLocationsFromLiveSync: (liveLocations) => {
         if (!Array.isArray(liveLocations) || liveLocations.length === 0) return;
-        const sorted = [...liveLocations].sort((a, b) => a.order - b.order);
+        const sorted = normalizeLocationsList([...liveLocations]).sort((a, b) => a.order - b.order);
         set((state) => {
           const nextSelectedId = sorted.some((l) => l.id === state.selectedLocationId)
             ? state.selectedLocationId
             : sorted[0].id;
           const selectedLoc = sorted.find((l) => l.id === nextSelectedId) || sorted[0];
-          const diff = state.player?.difficulty || state.preferredDifficulty || 'Explorer';
+          const diff = normalizeDifficulty(state.player?.difficulty || state.preferredDifficulty || 'Hard');
           const lang = state.player?.language || state.preferredLanguage || 'en';
           const shouldRebuildRiddle =
             !state.activeRiddle ||
@@ -592,7 +692,7 @@ export const useQuestStore = create<QuestStoreState>()(
             ? state.locations.map((l) => (l.id === loc.id ? loc : l))
             : [...state.locations, loc];
           nextLocations = [...nextLocations].sort((a, b) => a.order - b.order);
-          const diff = state.player?.difficulty || state.preferredDifficulty || 'Explorer';
+          const diff = normalizeDifficulty(state.player?.difficulty || state.preferredDifficulty || 'Hard');
           const lang = state.player?.language || state.preferredLanguage || 'en';
           const shouldRefreshRiddle =
             state.selectedLocationId === loc.id &&
@@ -621,7 +721,7 @@ export const useQuestStore = create<QuestStoreState>()(
             ? state.selectedLocationId
             : remainingLocations[0]?.id || '';
           const nextLoc = remainingLocations.find((l) => l.id === nextSelectedId);
-          const diff = state.player?.difficulty || state.preferredDifficulty || 'Explorer';
+          const diff = normalizeDifficulty(state.player?.difficulty || state.preferredDifficulty || 'Hard');
           const lang = state.player?.language || state.preferredLanguage || 'en';
           return {
             locations: remainingLocations,
@@ -647,7 +747,7 @@ export const useQuestStore = create<QuestStoreState>()(
             ? state.selectedLocationId
             : nextLocations[0].id;
           const nextLoc = nextLocations.find((l) => l.id === nextSelectedId) || nextLocations[0];
-          const diff = state.player?.difficulty || state.preferredDifficulty || 'Explorer';
+          const diff = normalizeDifficulty(state.player?.difficulty || state.preferredDifficulty || 'Hard');
           const lang = state.player?.language || state.preferredLanguage || 'en';
           const selectionChanged = nextSelectedId !== state.selectedLocationId;
           return {
@@ -671,7 +771,7 @@ export const useQuestStore = create<QuestStoreState>()(
             ? state.selectedLocationId
             : nextLocations[0].id;
           const nextLoc = nextLocations.find((l) => l.id === nextSelectedId) || nextLocations[0];
-          const diff = state.player?.difficulty || state.preferredDifficulty || 'Explorer';
+          const diff = normalizeDifficulty(state.player?.difficulty || state.preferredDifficulty || 'Hard');
           const lang = state.player?.language || state.preferredLanguage || 'en';
           return {
             locations: nextLocations,
@@ -764,7 +864,7 @@ export const useQuestStore = create<QuestStoreState>()(
     }),
     {
       name: 'darjeeling-quest-state-v1',
-      version: 4,
+      version: 5,
       migrate: (persistedState: unknown) => {
         if (!persistedState || typeof persistedState !== 'object') return persistedState;
         const state = persistedState as Record<string, unknown>;
@@ -782,8 +882,11 @@ export const useQuestStore = create<QuestStoreState>()(
           return {
             ...state,
             player: null,
+            preferredDifficulty: 'Hard',
+            locations: DARJEELING_LOCATIONS,
             stamps: [],
             solvedRiddleIds: [],
+            solvedLogicIds: [],
             dailyChallenges: INITIAL_DAILY_CHALLENGES,
             team: null,
             leaderboard: [],
@@ -795,6 +898,7 @@ export const useQuestStore = create<QuestStoreState>()(
           if (player.adventureMode === 'Festival Challenge') {
             player.adventureMode = 'Expedition Challenge';
           }
+          player.difficulty = normalizeDifficulty(String(player.difficulty || 'Hard'));
           delete player.isDemo;
         }
 
@@ -802,9 +906,22 @@ export const useQuestStore = create<QuestStoreState>()(
           ? (state.stamps as Array<Record<string, unknown>>).filter((s) => s.method !== 'demo')
           : [];
 
+        const rawLocations = Array.isArray(state.locations)
+          ? (state.locations as DestinationLocation[])
+          : [];
+        const defaultIds = new Set(DARJEELING_LOCATIONS.map((d) => d.id));
+        const customLocations = rawLocations.filter((l) => !defaultIds.has(l.id));
+        const upgradedLocations = [
+          ...DARJEELING_LOCATIONS,
+          ...normalizeLocationsList(customLocations),
+        ].sort((a, b) => a.order - b.order);
+
         return {
           ...state,
+          preferredDifficulty: normalizeDifficulty(String(state.preferredDifficulty || 'Hard')),
+          locations: upgradedLocations,
           stamps: rawStamps,
+          solvedLogicIds: Array.isArray(state.solvedLogicIds) ? state.solvedLogicIds : [],
           leaderboard: [],
           suspiciousLogs: [],
         };
@@ -818,6 +935,7 @@ export const useQuestStore = create<QuestStoreState>()(
         player: state.player,
         stamps: state.stamps,
         solvedRiddleIds: state.solvedRiddleIds,
+        solvedLogicIds: state.solvedLogicIds,
         dailyChallenges: state.dailyChallenges,
         team: state.team,
         locations: state.locations,

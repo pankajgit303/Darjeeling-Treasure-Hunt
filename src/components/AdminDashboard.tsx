@@ -73,9 +73,9 @@ interface MysteryLocationFormState {
   qrLockedManual: boolean;
   historySummary: string;
   culturalHighlight: string;
-  beginnerRiddle: string;
-  explorerRiddle: string;
-  legendaryRiddle: string;
+  easyRiddle: string;
+  hardRiddle: string;
+  extremeRiddle: string;
   hint1: string;
   hint2: string;
   hint3: string;
@@ -99,9 +99,9 @@ function createEmptyForm(): MysteryLocationFormState {
     lat: '27.0360',
     lng: '88.2627',
     elevationMeters: '2150',
-    checkpointRadiusMeters: '220',
-    difficulty: 'Explorer',
-    baseXp: '220',
+    checkpointRadiusMeters: '100',
+    difficulty: 'Hard',
+    baseXp: '200',
     artworkVariant: 'station',
     stampCode: generateAutoStampCode('Darjeeling', 2150),
     qrSecretToken: generateAutoQrToken('Darjeeling'),
@@ -109,9 +109,9 @@ function createEmptyForm(): MysteryLocationFormState {
     qrLockedManual: false,
     historySummary: '',
     culturalHighlight: '',
-    beginnerRiddle: '',
-    explorerRiddle: '',
-    legendaryRiddle: '',
+    easyRiddle: '',
+    hardRiddle: '',
+    extremeRiddle: '',
     hint1: '',
     hint2: '',
     hint3: '',
@@ -162,7 +162,7 @@ export const AdminDashboard: React.FC = () => {
   // Auto Passports State
   const [passportName, setPassportName] = useState('');
   const [passportMode, setPassportMode] = useState<AdventureMode>('Expedition Challenge');
-  const [passportDiff, setPassportDiff] = useState<DifficultyLevel>('Explorer');
+  const [passportDiff, setPassportDiff] = useState<DifficultyLevel>('Hard');
   const [passportSeed, setPassportSeed] = useState(() => `walkin-${Date.now()}`);
   const [passportQrUrl, setPassportQrUrl] = useState('');
   const [issuedPassports, setIssuedPassports] = useState<IssuedWalkInPassport[]>([]);
@@ -176,7 +176,7 @@ export const AdminDashboard: React.FC = () => {
 
   // AI Riddle Studio State
   const [previewLocId, setPreviewLocId] = useState(locations[0]?.id || 'batasia-loop');
-  const [previewDiff, setPreviewDiff] = useState<DifficultyLevel>('Explorer');
+  const [previewDiff, setPreviewDiff] = useState<DifficultyLevel>('Hard');
   const [previewLang, setPreviewLang] = useState<LanguageCode>('en');
   const [previewRiddle, setPreviewRiddle] = useState<string | null>(null);
   const [previewHints, setPreviewHints] = useState<string[]>([]);
@@ -499,9 +499,9 @@ export const AdminDashboard: React.FC = () => {
       }
       setLocForm((prev) => ({
         ...prev,
-        beginnerRiddle: data.defaultRiddles.Beginner || prev.beginnerRiddle,
-        explorerRiddle: data.defaultRiddles.Explorer || prev.explorerRiddle,
-        legendaryRiddle: data.defaultRiddles.Legendary || prev.legendaryRiddle,
+        easyRiddle: data.defaultRiddles.Easy || prev.easyRiddle,
+        hardRiddle: data.defaultRiddles.Hard || prev.hardRiddle,
+        extremeRiddle: data.defaultRiddles.Extreme || prev.extremeRiddle,
         hint1: data.defaultHints?.[0] || prev.hint1,
         hint2: data.defaultHints?.[1] || prev.hint2,
         hint3: data.defaultHints?.[2] || prev.hint3,
@@ -537,20 +537,20 @@ export const AdminDashboard: React.FC = () => {
     const autoStamp = locForm.stampCode.trim() || generateAutoStampCode(cleanName, elev);
     const autoQr = locForm.qrSecretToken.trim().toUpperCase() || generateAutoQrToken(cleanName);
 
-    const explorerRiddle =
-      locForm.explorerRiddle.trim() ||
+    const hardRiddle =
+      locForm.hardRiddle.trim() ||
       `Seek the misty Himalayan waypoint at ${elev}m above sea level, where heritage trails converge.`;
-    const beginnerRiddle =
-      locForm.beginnerRiddle.trim() ||
+    const easyRiddle =
+      locForm.easyRiddle.trim() ||
       `Follow the mountain compass to this ${locForm.subtitle.trim() || 'Darjeeling heritage'} landmark.`;
-    const legendaryRiddle =
-      locForm.legendaryRiddle.trim() ||
+    const extremeRiddle =
+      locForm.extremeRiddle.trim() ||
       `At ${Number(locForm.lat || 27.03).toFixed(3)}°N in the Darjeeling hills, decode the quiet guardian at ${elev}m.`;
 
     const hints = [
       locForm.hint1.trim() || `Located around ${elev} m above sea level.`,
       locForm.hint2.trim() || (locForm.subtitle.trim() || 'Check the interactive map geofence zone.'),
-      locForm.hint3.trim() || `Submit a clear photograph or scan the checkpoint QR badge to verify.`,
+      locForm.hint3.trim() || `Submit a clear photograph or scan the checkpoint QR badge within 100m to verify.`,
     ];
 
     const savedLoc: DestinationLocation = {
@@ -563,19 +563,19 @@ export const AdminDashboard: React.FC = () => {
         lng: Number(locForm.lng) || 88.2627,
       },
       elevationMeters: elev,
-      checkpointRadiusMeters: Math.max(80, Number(locForm.checkpointRadiusMeters) || 220),
+      checkpointRadiusMeters: Math.min(100, Math.max(20, Number(locForm.checkpointRadiusMeters) || 100)),
       difficulty: locForm.difficulty,
       baseXp: Math.max(50, Number(locForm.baseXp) || 200),
       artworkVariant: locForm.artworkVariant,
       historySummary:
         locForm.historySummary.trim() ||
-        `${cleanName} (${elev} m) is a curated Darjeeling Quest mystery checkpoint.`,
+        `${cleanName} (${elev} m) is a curated CLOUDSPIRE – DARJEELING mystery checkpoint.`,
       culturalHighlight:
         locForm.culturalHighlight.trim() || 'Curated Darjeeling heritage trail waypoint.',
       defaultRiddles: {
-        Beginner: beginnerRiddle,
-        Explorer: explorerRiddle,
-        Legendary: legendaryRiddle,
+        Easy: easyRiddle,
+        Hard: hardRiddle,
+        Extreme: extremeRiddle,
       },
       defaultHints: hints,
       stampCode: autoStamp,
@@ -609,9 +609,9 @@ export const AdminDashboard: React.FC = () => {
       qrLockedManual: true,
       historySummary: loc.historySummary,
       culturalHighlight: loc.culturalHighlight,
-      beginnerRiddle: loc.defaultRiddles.Beginner,
-      explorerRiddle: loc.defaultRiddles.Explorer,
-      legendaryRiddle: loc.defaultRiddles.Legendary,
+      easyRiddle: loc.defaultRiddles.Easy,
+      hardRiddle: loc.defaultRiddles.Hard,
+      extremeRiddle: loc.defaultRiddles.Extreme,
       hint1: loc.defaultHints[0] || '',
       hint2: loc.defaultHints[1] || '',
       hint3: loc.defaultHints[2] || '',
@@ -781,7 +781,7 @@ export const AdminDashboard: React.FC = () => {
             <p className="font-display text-2xl font-bold font-mono-tabular mt-0.5">
               {locations.length}
               <span className="text-xs font-normal text-[#FFB800] ml-2">
-                {totalBaseXpPool} XP pool
+                {totalBaseXpPool} Credits pool
               </span>
             </p>
           </div>
@@ -996,14 +996,14 @@ export const AdminDashboard: React.FC = () => {
                   type="number"
                   value={locForm.checkpointRadiusMeters}
                   onChange={(e) => setLocForm({ ...locForm, checkpointRadiusMeters: e.target.value })}
-                  placeholder="Zone (m)"
+                  placeholder="Zone (≤100m)"
                   className="px-3 py-2 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent font-mono-tabular"
                 />
                 <input
                   type="number"
                   value={locForm.baseXp}
                   onChange={(e) => setLocForm({ ...locForm, baseXp: e.target.value })}
-                  placeholder="Base XP"
+                  placeholder="Base Credits"
                   className="px-3 py-2 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent font-mono-tabular"
                 />
               </div>
@@ -1017,14 +1017,14 @@ export const AdminDashboard: React.FC = () => {
                   aria-label="Checkpoint difficulty"
                   className="px-3 py-2 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent"
                 >
-                  <option value="Beginner" className="bg-[#0B1416] text-[#F5F1E8]">
-                    Difficulty: Beginner
+                  <option value="Easy" className="bg-[#0B1416] text-[#F5F1E8]">
+                    Difficulty: Easy
                   </option>
-                  <option value="Explorer" className="bg-[#0B1416] text-[#F5F1E8]">
-                    Difficulty: Explorer
+                  <option value="Hard" className="bg-[#0B1416] text-[#F5F1E8]">
+                    Difficulty: Hard
                   </option>
-                  <option value="Legendary" className="bg-[#0B1416] text-[#F5F1E8]">
-                    Difficulty: Legendary
+                  <option value="Extreme" className="bg-[#0B1416] text-[#F5F1E8]">
+                    Difficulty: Extreme
                   </option>
                 </select>
                 <select
@@ -1074,24 +1074,24 @@ export const AdminDashboard: React.FC = () => {
 
               <textarea
                 rows={2}
-                value={locForm.explorerRiddle}
-                onChange={(e) => setLocForm({ ...locForm, explorerRiddle: e.target.value })}
-                placeholder="Primary Explorer Mystery Riddle (avoid naming the landmark directly)"
+                value={locForm.hardRiddle}
+                onChange={(e) => setLocForm({ ...locForm, hardRiddle: e.target.value })}
+                placeholder="Primary Hard Mystery Riddle (never name the landmark directly)"
                 className="w-full px-3 py-2 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent resize-none"
               />
               <div className="grid sm:grid-cols-2 gap-2">
                 <input
                   type="text"
-                  value={locForm.beginnerRiddle}
-                  onChange={(e) => setLocForm({ ...locForm, beginnerRiddle: e.target.value })}
-                  placeholder="Beginner riddle (optional)"
+                  value={locForm.easyRiddle}
+                  onChange={(e) => setLocForm({ ...locForm, easyRiddle: e.target.value })}
+                  placeholder="Easy riddle (optional)"
                   className="px-3 py-2 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent"
                 />
                 <input
                   type="text"
-                  value={locForm.legendaryRiddle}
-                  onChange={(e) => setLocForm({ ...locForm, legendaryRiddle: e.target.value })}
-                  placeholder="Legendary cryptic riddle (optional)"
+                  value={locForm.extremeRiddle}
+                  onChange={(e) => setLocForm({ ...locForm, extremeRiddle: e.target.value })}
+                  placeholder="Extreme cryptic riddle (optional)"
                   className="px-3 py-2 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent"
                 />
               </div>
@@ -1200,17 +1200,17 @@ export const AdminDashboard: React.FC = () => {
                 {confirmResetPending ? (
                   <button
                     type="button"
-                    onClick={() => {
+                      onClick={() => {
                       resetLocationsToDefaults();
                       setConfirmResetPending(false);
                       setConfirmClearCustomPending(false);
-                      setLocSaveNotice('Restored default 9 Darjeeling heritage checkpoints live.');
+                      setLocSaveNotice('Restored default 20 CLOUDSPIRE – DARJEELING mysteries live.');
                       window.setTimeout(() => setLocSaveNotice(null), 5000);
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-500 text-white text-xs font-semibold whitespace-nowrap shrink-0"
                   >
                     <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Confirm Restore 9 Defaults</span>
+                    <span>Confirm Restore 20 Defaults</span>
                   </button>
                 ) : (
                   <button
@@ -1251,7 +1251,7 @@ export const AdminDashboard: React.FC = () => {
                       <p className="font-semibold text-sm">
                         #{loc.order} {loc.name}
                         <span className="ml-2 text-xs font-normal text-[#030712]/60 dark:text-[#F5F1E8]/60">
-                          · {loc.difficulty} · +{loc.baseXp} XP
+                          · {loc.difficulty} · +{loc.baseXp} Credits
                         </span>
                       </p>
                       <p className="font-mono-tabular text-[#030712]/65 dark:text-[#F5F1E8]/65">
@@ -1469,9 +1469,9 @@ export const AdminDashboard: React.FC = () => {
                 aria-label="Passport difficulty"
                 className="px-3 py-2 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent"
               >
-                <option value="Beginner" className="bg-[#0B1416] text-[#F5F1E8]">Beginner</option>
-                <option value="Explorer" className="bg-[#0B1416] text-[#F5F1E8]">Explorer</option>
-                <option value="Legendary" className="bg-[#0B1416] text-[#F5F1E8]">Legendary</option>
+                <option value="Easy" className="bg-[#0B1416] text-[#F5F1E8]">Easy</option>
+                <option value="Hard" className="bg-[#0B1416] text-[#F5F1E8]">Hard</option>
+                <option value="Extreme" className="bg-[#0B1416] text-[#F5F1E8]">Extreme</option>
               </select>
             </div>
 
@@ -1596,7 +1596,7 @@ export const AdminDashboard: React.FC = () => {
                       level: entry.level,
                       streakDays: 1,
                       adventureMode: entry.mode,
-                      difficulty: 'Explorer',
+                      difficulty: 'Hard',
                       language: 'en',
                       isAdmin: false,
                     },
@@ -1614,7 +1614,7 @@ export const AdminDashboard: React.FC = () => {
                           {highest && <BadgeCheck className="w-4 h-4 text-[#10B981]" />}
                         </p>
                         <p className="font-mono-tabular text-[#030712]/70 dark:text-[#F5F1E8]/70">
-                          {entry.passportId} · Level {entry.level} · {entry.xp} XP · {entry.stampsCount}/{locations.length} Stamps
+                          {entry.passportId} · Level {entry.level} · {entry.xp} Credits · {entry.stampsCount}/{locations.length} Verified
                         </p>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
@@ -1625,11 +1625,11 @@ export const AdminDashboard: React.FC = () => {
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFB800] text-[#030712] font-bold whitespace-nowrap shrink-0"
                           >
                             <Award className="w-3.5 h-3.5" />
-                            <span>Lvl {highest.completedLevel} Badge</span>
+                            <span>Badge {highest.completedLevel}/6</span>
                           </button>
                         ) : (
                           <span className="font-mono-tabular text-[11px] text-[#030712]/55 dark:text-[#F5F1E8]/55">
-                            Level 1 in progress
+                            Badge 1 in progress
                           </span>
                         )}
                       </div>
@@ -1670,9 +1670,9 @@ export const AdminDashboard: React.FC = () => {
               aria-label="Select riddle difficulty"
               className="px-3 py-2 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent"
             >
-              <option value="Beginner" className="bg-[#0B1416] text-[#F5F1E8]">Beginner</option>
-              <option value="Explorer" className="bg-[#0B1416] text-[#F5F1E8]">Explorer</option>
-              <option value="Legendary" className="bg-[#0B1416] text-[#F5F1E8]">Legendary</option>
+              <option value="Easy" className="bg-[#0B1416] text-[#F5F1E8]">Easy</option>
+              <option value="Hard" className="bg-[#0B1416] text-[#F5F1E8]">Hard</option>
+              <option value="Extreme" className="bg-[#0B1416] text-[#F5F1E8]">Extreme</option>
             </select>
             <select
               value={previewLang}
@@ -1810,7 +1810,7 @@ export const AdminDashboard: React.FC = () => {
                   <div className="min-w-0">
                     <p className="font-semibold text-sm truncate">{evt.title}</p>
                     <p className="text-[#030712]/65 dark:text-[#F5F1E8]/65">
-                      {evt.venue} · {evt.timeWindow} · +{evt.bonusXp} XP
+                      {evt.venue} · {evt.timeWindow} · +{evt.bonusXp} Credits
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
@@ -1864,9 +1864,9 @@ export const AdminDashboard: React.FC = () => {
                     className="p-3 rounded-xl bg-[#F5F1E8]/60 dark:bg-[#030712] flex items-center justify-between gap-3"
                   >
                     <span className="truncate">
-                      #{idx + 1} <strong>{row.username}</strong> · {row.stampsCount}/{locations.length} stamps · Lv.{row.level}
+                      #{idx + 1} <strong>{row.username}</strong> · {row.stampsCount}/{locations.length} verified · Lv.{row.level}
                     </span>
-                    <span className="font-mono-tabular text-[#FFB800] font-semibold shrink-0">{row.xp} XP</span>
+                    <span className="font-mono-tabular text-[#FFB800] font-semibold shrink-0">{row.xp} Credits</span>
                   </div>
                 ))}
               </div>

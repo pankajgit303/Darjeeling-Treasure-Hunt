@@ -4,6 +4,7 @@ import { DARJEELING_LOCATIONS } from '../data/darjeelingLocations';
 import { logSubmissionToFirestore } from '../lib/firebase';
 import { useQuestStore } from '../store/questStore';
 import { DifficultyLevel, LanguageCode } from '../types/quest';
+import { normalizeDifficulty } from '../utils/questLogic';
 import { playClickChime, playTreasureFanfare } from '../utils/soundEffects';
 
 interface RiddleEnginePanelProps {
@@ -17,6 +18,8 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
 }) => {
   const {
     player,
+    preferredDifficulty,
+    preferredLanguage,
     locations,
     selectedLocationId,
     activeRiddle,
@@ -55,8 +58,11 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
 
   const isUnlocked = stamps.some((s) => s.locationId === selectedLocation.id);
   const isRiddleSolved = solvedRiddleIds.includes(selectedLocation.id);
-  const currentDifficulty: DifficultyLevel = player?.difficulty || 'Explorer';
-  const currentLanguage: LanguageCode = player?.language || 'en';
+  const isRevealed = isUnlocked || isRiddleSolved;
+  const currentDifficulty: DifficultyLevel = normalizeDifficulty(
+    player?.difficulty || preferredDifficulty || 'Hard'
+  );
+  const currentLanguage: LanguageCode = player?.language || preferredLanguage || 'en';
   const hintsUsed = activeRiddle?.hintsRevealed.length || 0;
 
   const handleGenerateAiRiddle = async () => {
@@ -93,12 +99,12 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
       });
       setStatusFeedback({
         type: 'info',
-        message: 'Fresh Gemini riddle synthesized. Decode the landmark below!',
+        message: 'Fresh Gemini riddle synthesized. Decode the mystery below!',
       });
     } catch {
       setStatusFeedback({
         type: 'error',
-        message: 'Network error reaching the riddle engine. Curated offline clues remain available.',
+        message: 'Network error reaching the riddle engine. Curated clues remain active.',
         canRetryAiRiddle: true,
       });
     } finally {
@@ -126,14 +132,14 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
       if (res.ok && data.hint) {
         revealHint(data.hint);
       } else {
-        revealHint(selectedLocation.defaultHints[nextIndex] || selectedLocation.subtitle);
+        revealHint(selectedLocation.defaultHints[nextIndex] || 'Look closely at elevation and railway clues.');
         setStatusFeedback({
           type: 'info',
-          message: 'Revealed curated trail hint while Gemini AI cools down.',
+          message: 'Revealed curated trail hint.',
         });
       }
     } catch {
-      revealHint(selectedLocation.defaultHints[nextIndex] || selectedLocation.subtitle);
+      revealHint(selectedLocation.defaultHints[nextIndex] || 'Look closely at elevation and railway clues.');
       setStatusFeedback({
         type: 'info',
         message: 'Revealed curated trail hint offline.',
@@ -146,7 +152,7 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
   const handleSubmitAnswer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!answerInput.trim()) {
-      setStatusFeedback({ type: 'error', message: 'Enter your landmark guess before submitting.' });
+      setStatusFeedback({ type: 'error', message: 'Enter your mystery guess before submitting.' });
       return;
     }
     setVerifying(true);
@@ -198,7 +204,7 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
         type: 'success',
         message:
           data.feedback ||
-          'Riddle decoded! Visit the location and submit a photo via Verify Location to claim your XP credit.',
+          `Destination unlocked: ${selectedLocation.name}! Follow the live GPS map within 100 metres and verify a photo to claim credits.`,
       });
     } catch {
       setStatusFeedback({
@@ -239,7 +245,7 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
         setStatusFeedback({
           type: 'info',
           message:
-            'Checkpoint QR & GPS confirmed! Now submit a photo of the location via Verify Location to claim your XP credit.',
+            'Checkpoint QR & 100m GPS confirmed! Now submit a photo via Verify Location to earn your credits.',
         });
       } else {
         void logSubmissionToFirestore({
@@ -250,7 +256,7 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
         }).catch(() => {});
         setStatusFeedback({
           type: 'error',
-          message: data.error || 'QR token or GPS location did not match this checkpoint.',
+          message: data.error || 'QR token or 100m GPS check did not match this checkpoint.',
         });
       }
     } catch {
@@ -268,12 +274,14 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <p className="text-xs font-medium text-[#FFB800]">
-            Riddle #{selectedLocation.order} · {selectedLocation.elevationMeters} m
+            Mystery #{selectedLocation.order} · {selectedLocation.difficulty} · {selectedLocation.elevationMeters} m
           </p>
           <h3 className="text-lg font-bold text-[#030712] dark:text-[#F5F1E8]">
             {isUnlocked
-              ? `${selectedLocation.name} (Unlocked)`
-              : `Mystery Riddle #${selectedLocation.order}`}
+              ? `${selectedLocation.name} (Verified)`
+              : isRiddleSolved
+                ? `${selectedLocation.name} (Map Unlocked)`
+                : `Hidden Mystery #${selectedLocation.order}`}
           </h3>
         </div>
 
@@ -314,9 +322,9 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
         </div>
       </div>
 
-      {/* Difficulty Tabs */}
+      {/* Difficulty Tabs: Easy | Hard | Extreme */}
       <div className="flex items-center gap-1 p-1 rounded-lg bg-[#102E2A]/10 dark:bg-white/5 w-fit">
-        {(['Beginner', 'Explorer', 'Legendary'] as DifficultyLevel[]).map((diff) => (
+        {(['Easy', 'Hard', 'Extreme'] as DifficultyLevel[]).map((diff) => (
           <button
             key={diff}
             type="button"
@@ -384,20 +392,20 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
         )}
       </div>
 
-      {/* Answer Submission & Verify Location CTA */}
+      {/* Answer Submission & 100m Photo Verify CTA */}
       {!isUnlocked ? (
         <div className="space-y-3">
           {!isRiddleSolved ? (
             <form onSubmit={handleSubmitAnswer} className="flex flex-col sm:flex-row gap-2">
               <label htmlFor="riddle-answer-input" className="sr-only">
-                Guess the mystery landmark
+                Guess the Darjeeling destination
               </label>
               <input
                 id="riddle-answer-input"
                 type="text"
                 value={answerInput}
                 onChange={(e) => setAnswerInput(e.target.value)}
-                placeholder="Guess the mystery landmark..."
+                placeholder="Name the hidden Darjeeling place..."
                 className="flex-1 px-3.5 py-2.5 rounded-lg border border-[#102E2A]/25 dark:border-white/15 bg-white dark:bg-[#030712] text-sm focus:outline-none focus:ring-2 focus:ring-[#FFB800]"
               />
               <button
@@ -406,34 +414,36 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
                 className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-lg bg-[#102E2A] text-[#F5F1E8] dark:bg-white/15 font-semibold text-sm hover:opacity-90 disabled:opacity-60 transition-colors whitespace-nowrap shrink-0"
               >
                 <Send className="w-4 h-4 text-[#FFB800]" />
-                {verifying ? 'Checking...' : 'Decode Riddle'}
+                {verifying ? 'Checking...' : 'Decode Mystery'}
               </button>
             </form>
           ) : (
-            <div className="p-3 rounded-lg bg-[#10B981]/12 border border-[#10B981]/30 text-xs text-[#10B981] font-medium flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 shrink-0" />
-              <span>
-                Riddle decoded! Visit the location and submit a photo below to earn +{selectedLocation.baseXp} Base XP credit.
-              </span>
-            </div>
-          )}
+            <div className="space-y-3">
+              <div className="p-3 rounded-lg bg-[#10B981]/12 border border-[#10B981]/30 text-xs text-[#10B981] font-medium flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <span>
+                  Destination revealed: <strong>{selectedLocation.name}</strong>! Reach within 100m on the map and verify a photo to claim +{selectedLocation.baseXp} Base Credits.
+                </span>
+              </div>
 
-          {onOpenPhotoScanner && (
-            <button
-              type="button"
-              onClick={onOpenPhotoScanner}
-              className="w-full py-3 px-5 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-sm hover:bg-[#e5a600] transition-colors inline-flex items-center justify-center gap-2 shadow-sm"
-            >
-              <Camera className="w-4 h-4" />
-              Verify Location
-            </button>
+              {onOpenPhotoScanner && (
+                <button
+                  type="button"
+                  onClick={onOpenPhotoScanner}
+                  className="w-full py-3 px-5 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-sm hover:bg-[#e5a600] transition-colors inline-flex items-center justify-center gap-2 shadow-sm"
+                >
+                  <Camera className="w-4 h-4" />
+                  Verify Location Photo (Within 100m)
+                </button>
+              )}
+            </div>
           )}
         </div>
       ) : (
         <div className="p-3.5 rounded-lg bg-[#10B981]/15 border border-[#10B981]/30 flex items-start gap-2.5 text-sm">
           <CheckCircle2 className="w-5 h-5 text-[#10B981] shrink-0 mt-0.5" />
           <div>
-            <p className="font-semibold text-[#10B981]">Checkpoint Stamp Collected</p>
+            <p className="font-semibold text-[#10B981]">Mystery Verified &amp; Completed</p>
             <p className="text-xs text-[#030712]/80 dark:text-[#F5F1E8]/80 mt-1">
               {selectedLocation.historySummary}
             </p>
@@ -441,9 +451,12 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
         </div>
       )}
 
-      {/* Optional QR Code Checkpoint Entry */}
-      {!isUnlocked && (
-        <form onSubmit={handleVerifyQr} className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-2 border-t border-[#102E2A]/10 dark:border-white/10">
+      {/* Optional On-Site QR Code Entry (Only after destination unlocked) */}
+      {!isUnlocked && isRevealed && (
+        <form
+          onSubmit={handleVerifyQr}
+          className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-2 border-t border-[#102E2A]/10 dark:border-white/10"
+        >
           <KeyRound className="w-4 h-4 text-[#FFB800] shrink-0" />
           <label htmlFor="qr-token-input" className="sr-only">
             QR Checkpoint Token
@@ -453,7 +466,7 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
             type="text"
             value={qrInput}
             onChange={(e) => setQrInput(e.target.value)}
-            placeholder="Enter on-site checkpoint QR token"
+            placeholder="Optional on-site QR token"
             className="flex-1 min-w-[140px] px-3 py-1.5 rounded-lg border border-[#102E2A]/20 dark:border-white/10 bg-transparent text-xs font-mono-tabular focus:outline-none focus:ring-1 focus:ring-[#FFB800]"
           />
           {onOpenQrScanner && (

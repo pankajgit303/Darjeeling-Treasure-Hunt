@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Compass, Crown, Download, Leaf, Lock, Mountain, Share2, TrainFront, X } from 'lucide-react';
+import { Camera, Check, Compass, Crown, Download, Leaf, Lock, Mountain, Share2, TrainFront, X } from 'lucide-react';
 import {
   downloadBadgePng,
   EvaluatedLevelBadge,
@@ -24,9 +24,11 @@ export const DigitalBadgeEmblem: React.FC<DigitalBadgeEmblemProps> = ({
         ? Compass
         : badge.motif === 'botanist'
           ? Leaf
-          : badge.motif === 'summit'
-            ? Mountain
-            : Crown;
+          : badge.motif === 'camera'
+            ? Camera
+            : badge.motif === 'summit'
+              ? Mountain
+              : Crown;
 
   const tickIndices = Array.from({ length: 24 }, (_, idx) => idx);
 
@@ -49,7 +51,6 @@ export const DigitalBadgeEmblem: React.FC<DigitalBadgeEmblemProps> = ({
           </radialGradient>
         </defs>
 
-        {/* Outer precision notches */}
         {tickIndices.map((idx) => {
           const angle = (idx * 360) / 24;
           return (
@@ -67,7 +68,6 @@ export const DigitalBadgeEmblem: React.FC<DigitalBadgeEmblemProps> = ({
           );
         })}
 
-        {/* Main medallion disc */}
         <circle
           cx="60"
           cy="60"
@@ -78,7 +78,6 @@ export const DigitalBadgeEmblem: React.FC<DigitalBadgeEmblemProps> = ({
           strokeWidth="2.5"
         />
 
-        {/* Inner hairline ring */}
         <circle
           cx="60"
           cy="60"
@@ -91,7 +90,6 @@ export const DigitalBadgeEmblem: React.FC<DigitalBadgeEmblemProps> = ({
         />
       </svg>
 
-      {/* Center motif icon */}
       <div className="absolute inset-0 flex flex-col items-center justify-center pb-2">
         {badge.earned ? (
           <MotifIcon
@@ -106,7 +104,6 @@ export const DigitalBadgeEmblem: React.FC<DigitalBadgeEmblemProps> = ({
         )}
       </div>
 
-      {/* Engraved Level Banner */}
       <div
         className="absolute -bottom-1 px-2.5 py-0.5 rounded-md font-mono-tabular text-[10px] font-bold tracking-wider shadow-sm whitespace-nowrap"
         style={{
@@ -115,7 +112,7 @@ export const DigitalBadgeEmblem: React.FC<DigitalBadgeEmblemProps> = ({
           border: badge.earned ? '1px solid rgba(255,255,255,0.28)' : '1px solid rgba(148,163,184,0.25)',
         }}
       >
-        LVL {badge.completedLevel}
+        {badge.isFinalBadge ? 'FINAL 20' : `${badge.requiredStamps} MYST`}
       </div>
     </div>
   );
@@ -189,7 +186,6 @@ export const DigitalBadgeModal: React.FC<DigitalBadgeModalProps> = ({ badge, onC
           <X className="w-4 h-4" />
         </button>
 
-        {/* Commemorative Badge Card Preview */}
         <div
           className="p-6 sm:p-8 text-center space-y-5"
           style={{
@@ -200,7 +196,7 @@ export const DigitalBadgeModal: React.FC<DigitalBadgeModalProps> = ({ badge, onC
             className="font-mono-tabular text-[11px] font-semibold tracking-widest uppercase"
             style={{ color: badge.accentHex }}
           >
-            Darjeeling Quest AI · Official Digital Badge
+            CLOUDSPIRE – DARJEELING · Official Digital Badge
           </p>
 
           <div className="py-1 flex justify-center">
@@ -212,7 +208,7 @@ export const DigitalBadgeModal: React.FC<DigitalBadgeModalProps> = ({ badge, onC
               className="font-mono-tabular text-xs font-semibold tracking-wider uppercase"
               style={{ color: badge.accentHex }}
             >
-              Level {badge.completedLevel} Completed · {badge.rankLabel}
+              {badge.isFinalBadge ? 'FINAL BADGE · ' : ''}Badge {badge.completedLevel}/6 · {badge.rankLabel}
             </p>
             <h2
               id="badge-modal-title"
@@ -234,16 +230,15 @@ export const DigitalBadgeModal: React.FC<DigitalBadgeModalProps> = ({ badge, onC
             <span>Passport {badge.passportId}</span>
             <span aria-hidden="true">·</span>
             <span>
-              {badge.stampsCount}/{badge.totalLocations} Stamps
+              {badge.stampsCount}/{badge.totalLocations} Mysteries
             </span>
             <span aria-hidden="true">·</span>
-            <span>{badge.currentXp} XP</span>
+            <span>{badge.currentXp} Credits</span>
             <span aria-hidden="true">·</span>
             <span style={{ color: badge.accentHex }}>Issued {issuedDate}</span>
           </div>
         </div>
 
-        {/* Actions Footer */}
         <div className="px-6 py-4 bg-[#030712] border-t border-white/10 space-y-3">
           {shareFeedback && (
             <p className="text-xs text-[#10B981] flex items-center justify-center gap-1.5">

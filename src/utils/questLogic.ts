@@ -51,13 +51,21 @@ export function xpThresholdForLevel(level: number): number {
   return (level - 1) * (level - 1) * 100;
 }
 
+export function normalizeDifficulty(difficulty?: string): DifficultyLevel {
+  if (difficulty === 'Easy' || difficulty === 'Beginner') return 'Easy';
+  if (difficulty === 'Hard' || difficulty === 'Explorer') return 'Hard';
+  if (difficulty === 'Extreme' || difficulty === 'Legendary') return 'Extreme';
+  return 'Hard';
+}
+
 export function getDifficultyMultiplier(difficulty: DifficultyLevel): number {
-  switch (difficulty) {
-    case 'Beginner':
+  const normalized = normalizeDifficulty(difficulty);
+  switch (normalized) {
+    case 'Easy':
       return 1;
-    case 'Explorer':
+    case 'Hard':
       return 1.5;
-    case 'Legendary':
+    case 'Extreme':
       return 2.25;
   }
 }
@@ -109,7 +117,7 @@ export function generatePassportId(seed: string): string {
     hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
   }
   const code = (hash % 900000) + 100000;
-  return `GHUM26-${code}`;
+  return `CLD26-${code}`;
 }
 
 export function detectSuspiciousJump(

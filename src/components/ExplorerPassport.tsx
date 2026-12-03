@@ -1,11 +1,14 @@
 import React, { useMemo, useState } from 'react';
-import { Award, Check, CheckCircle2, Compass, Download, Eye, Lock, MapPin, Mountain, Share2 } from 'lucide-react';
+import { Award, Check, CheckCircle2, Compass, Crown, Download, Eye, Lock, MapPin, Mountain, Share2 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useQuestStore } from '../store/questStore';
 import {
   downloadBadgePng,
+  downloadCompletionCertificatePng,
   EvaluatedLevelBadge,
+  evaluateCompletionCertificate,
   evaluateLevelBadges,
+  shareCompletionCertificate,
   shareDigitalBadge,
 } from '../utils/badgeSystem';
 import { computeCompletionPercent } from '../utils/questLogic';
@@ -18,6 +21,11 @@ export const ExplorerPassport: React.FC = () => {
 
   const levelBadges = useMemo(
     () => evaluateLevelBadges(player, stamps, locations.length),
+    [player, stamps, locations.length]
+  );
+
+  const certificate = useMemo(
+    () => evaluateCompletionCertificate(player, stamps, locations.length),
     [player, stamps, locations.length]
   );
 
@@ -38,9 +46,9 @@ export const ExplorerPassport: React.FC = () => {
         <div className="w-14 h-14 mx-auto rounded-2xl bg-[#102E2A] text-[#FFB800] flex items-center justify-center">
           <Award className="w-7 h-7" />
         </div>
-        <h1 className="font-display text-3xl font-bold">Himalayan Explorer Passport</h1>
+        <h1 className="font-display text-3xl font-bold">Cloudspire Badges & Passport</h1>
         <p className="text-sm text-[#030712]/75 dark:text-[#F5F1E8]/75 max-w-md mx-auto">
-          Sign in with Google or Email & Password to view your personalized digital badges, verified checkpoint stamps, and passport credentials.
+          Sign in with Google or Email & Password to track your 6 milestone badges, verified mystery stamps, and final 20/20 Completion Certificate.
         </p>
         <button
           type="button"
@@ -56,9 +64,8 @@ export const ExplorerPassport: React.FC = () => {
     );
   }
 
-  const handleShareBadge = async (badge: EvaluatedLevelBadge, scopeKey: string) => {
-    const res = await shareDigitalBadge(badge);
-    setShareFeedbackMap((prev) => ({ ...prev, [scopeKey]: res.message }));
+  const setTransientFeedback = (scopeKey: string, message: string) => {
+    setShareFeedbackMap((prev) => ({ ...prev, [scopeKey]: message }));
     window.setTimeout(() => {
       setShareFeedbackMap((prev) => {
         const next = { ...prev };
@@ -68,20 +75,30 @@ export const ExplorerPassport: React.FC = () => {
     }, 3200);
   };
 
+  const handleShareBadge = async (badge: EvaluatedLevelBadge, scopeKey: string) => {
+    const res = await shareDigitalBadge(badge);
+    setTransientFeedback(scopeKey, res.message);
+  };
+
+  const handleShareCertificate = async () => {
+    const res = await shareCompletionCertificate(certificate);
+    setTransientFeedback('certificate', res.message);
+  };
+
   return (
     <div className="max-w-6xl mx-auto px-4 sm:px-6 py-8 space-y-8">
-      {/* Passport Cover Header (Selected Element) */}
+      {/* Passport Cover Header */}
       <div className="rounded-2xl border border-[#FFB800]/45 bg-[#102E2A] text-[#F5F1E8] p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
         <div className="space-y-2">
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-[#FFB800]">
             <Award className="w-4 h-4" />
-            <span>Himalayan Explorer Passport</span>
+            <span>CLOUDSPIRE – DARJEELING · Badges & Passport</span>
           </div>
           <h1 className="font-display text-2xl sm:text-3xl font-bold">
             {player.username}
           </h1>
           <p className="font-mono-tabular text-xs text-[#F5F1E8]/80">
-            Passport {player.passportId} · Level {player.level} · {stamps.length}/{locations.length} Stamps ({completionPct}%) · {earnedBadges.length}/{levelBadges.length} Badges
+            Passport {player.passportId} · {player.xp} Credits · {stamps.length}/{locations.length} Verified ({completionPct}%) · {earnedBadges.length}/6 Badges
           </p>
         </div>
 
@@ -94,13 +111,15 @@ export const ExplorerPassport: React.FC = () => {
                   className="font-mono-tabular text-[11px] font-semibold uppercase tracking-wider"
                   style={{ color: highestEarnedBadge.accentHex }}
                 >
-                  Level {highestEarnedBadge.completedLevel} Completed
+                  {highestEarnedBadge.isFinalBadge
+                    ? 'FINAL BADGE Unlocked'
+                    : `Badge ${highestEarnedBadge.completedLevel}/6 Earned`}
                 </p>
                 <p className="font-display text-sm sm:text-base font-bold text-white truncate">
                   {highestEarnedBadge.achievementTitle}
                 </p>
                 <p className="text-[11px] text-[#F5F1E8]/70 truncate">
-                  {highestEarnedBadge.recipientName} · {earnedBadges.length} of {levelBadges.length} earned
+                  {highestEarnedBadge.recipientName} · {earnedBadges.length} of 6 badges unlocked
                 </p>
               </div>
             </div>
@@ -145,10 +164,10 @@ export const ExplorerPassport: React.FC = () => {
           <div className="flex flex-col sm:flex-row sm:items-center gap-4 rounded-xl border border-white/15 bg-[#061816]/75 p-4">
             <div className="space-y-0.5">
               <p className="font-mono-tabular text-[11px] font-semibold uppercase tracking-wider text-[#FFB800]">
-                Level 1 Badge In Progress
+                Badge 1 · First Step In Progress
               </p>
               <p className="text-xs text-[#F5F1E8]/80">
-                {nextBadge ? nextBadge.progressLabel : 'Unlock your first checkpoint to earn your Level 1 Badge.'}
+                {nextBadge ? nextBadge.progressLabel : 'Verify your first mystery photo within 100 m to unlock First Step.'}
               </p>
             </div>
             <button
@@ -157,25 +176,92 @@ export const ExplorerPassport: React.FC = () => {
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-xs hover:bg-[#e5a600] transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
             >
               <Compass className="w-4 h-4" />
-              <span>Unlock Level 1 Badge</span>
+              <span>Unlock First Step</span>
             </button>
           </div>
         )}
       </div>
 
-      {/* Personalized Level-Wise Digital Badges */}
+      {/* Personalized 20/20 Completion Certificate */}
+      <section aria-labelledby="completion-certificate-heading">
+        {certificate.unlocked ? (
+          <div className="rounded-2xl border-2 border-[#FFB800]/70 bg-gradient-to-br from-[#102E2A] via-[#071619] to-[#030712] text-[#F5F1E8] p-6 sm:p-8 shadow-xl space-y-5">
+            <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+              <div className="space-y-1.5">
+                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FFB800]/20 text-[#FFB800] font-mono-tabular text-[11px] font-bold uppercase tracking-wider">
+                  <Crown className="w-3.5 h-3.5" />
+                  Official 20/20 Completion Certificate Unlocked
+                </span>
+                <h2 id="completion-certificate-heading" className="font-adventure text-2xl sm:text-3xl font-bold">
+                  Certificate of Completion · {certificate.recipientName}
+                </h2>
+                <p className="text-xs sm:text-sm text-[#F5F1E8]/80">
+                  Completed all {certificate.completedCount}/{certificate.totalLocations} mysteries across CLOUDSPIRE – DARJEELING on{' '}
+                  <strong className="text-[#FFB800]">{certificate.formattedDate}</strong> · {certificate.totalCredits} Credits · Passport {certificate.passportId}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => downloadCompletionCertificatePng(certificate)}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-xs hover:bg-[#e5a600] transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Download className="w-4 h-4" />
+                  <span>Download Certificate PNG</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleShareCertificate();
+                  }}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl border border-[#F5F1E8]/25 text-[#F5F1E8] text-xs font-semibold hover:bg-white/10 transition-colors whitespace-nowrap shrink-0"
+                >
+                  <Share2 className="w-4 h-4" />
+                  <span>Share Certificate</span>
+                </button>
+              </div>
+            </div>
+            {shareFeedbackMap.certificate && (
+              <p className="text-xs text-[#10B981] flex items-center gap-1.5">
+                <Check className="w-4 h-4 shrink-0" />
+                <span>{shareFeedbackMap.certificate}</span>
+              </p>
+            )}
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-dashed border-[#102E2A]/30 dark:border-[#FFB800]/35 bg-white/80 dark:bg-[#0B1416] p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="space-y-1">
+              <p className="font-mono-tabular text-[11px] font-bold uppercase tracking-wider text-[#FFB800] flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5" />
+                Personalised 20/20 Completion Certificate
+              </p>
+              <h2 id="completion-certificate-heading" className="font-display text-lg font-bold">
+                Complete all 20 mysteries to unlock your Certificate
+              </h2>
+              <p className="text-xs text-[#030712]/70 dark:text-[#F5F1E8]/70">
+                Currently {stamps.length} of {locations.length} mysteries photo-verified. Finishing all 20 unlocks the Ultimate Cloudspire Champion FINAL BADGE and your downloadable &amp; shareable certificate.
+              </p>
+            </div>
+            <div className="font-mono-tabular text-xs font-bold text-[#10B981] shrink-0">
+              {stamps.length}/{locations.length} Verified
+            </div>
+          </div>
+        )}
+      </section>
+
+      {/* Six Milestone Badges */}
       <section className="space-y-4" aria-labelledby="digital-badges-heading">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h2 id="digital-badges-heading" className="font-display text-xl font-bold">
-              Level-Wise Digital Badges
+              Six Cloudspire Milestone Badges
             </h2>
             <p className="text-xs text-[#030712]/70 dark:text-[#F5F1E8]/70 mt-0.5">
-              Personalized milestone badges for {player.username} · Download high-resolution PNG cards or share your progress
+              Unlocked automatically after verified mystery completions · Download high-resolution PNG cards or share your rank
             </p>
           </div>
           <p className="font-mono-tabular text-xs font-semibold text-[#10B981]">
-            {earnedBadges.length} of {levelBadges.length} Badges Earned
+            {earnedBadges.length} of 6 Badges Earned
           </p>
         </div>
 
@@ -213,9 +299,9 @@ export const ExplorerPassport: React.FC = () => {
                       className="font-mono-tabular text-[11px] font-semibold uppercase tracking-wider"
                       style={{ color: badge.earned ? badge.accentHex : undefined }}
                     >
-                      {badge.earned
-                        ? `Level ${badge.completedLevel} Completed`
-                        : `Level ${badge.completedLevel} Milestone`}
+                      {badge.isFinalBadge
+                        ? 'FINAL BADGE · 20 Mysteries'
+                        : `Badge ${badge.completedLevel}/6 · ${badge.requiredStamps} ${badge.requiredStamps === 1 ? 'Mystery' : 'Mysteries'}`}
                     </p>
                     <h3 className="font-display text-base font-bold leading-snug">
                       {badge.achievementTitle}
@@ -233,7 +319,7 @@ export const ExplorerPassport: React.FC = () => {
                 {badge.earned ? (
                   <div className="space-y-3 pt-3 border-t border-[#102E2A]/10 dark:border-white/10">
                     <p className="font-mono-tabular text-[11px] text-[#030712]/70 dark:text-[#F5F1E8]/70">
-                      {badge.stampsCount}/{badge.totalLocations} Stamps · {badge.currentXp} XP · Issued {earnedDate}
+                      {badge.stampsCount}/{badge.totalLocations} Mysteries · {badge.currentXp} Credits · Issued {earnedDate}
                     </p>
 
                     {feedback && (
@@ -296,14 +382,14 @@ export const ExplorerPassport: React.FC = () => {
         </div>
       </section>
 
-      {/* 9 Animated Passport Stamp Seals */}
+      {/* 20 Verified Mystery Passport Stamps */}
       <section className="space-y-4" aria-labelledby="passport-stamps-heading">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <h2 id="passport-stamps-heading" className="font-display text-xl font-bold">
-            Checkpoint Passport Stamps
+            20 Mystery Passport Stamps
           </h2>
           <p className="font-mono-tabular text-xs text-[#030712]/70 dark:text-[#F5F1E8]/70">
-            {stamps.length} of {locations.length} Heritage Sites Verified
+            {stamps.length} of {locations.length} Mysteries Photo-Verified
           </p>
         </div>
 
@@ -324,17 +410,16 @@ export const ExplorerPassport: React.FC = () => {
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <p className="font-mono-tabular text-xs text-[#FFB800] font-semibold">
-                      #{loc.order} · {loc.elevationMeters} m
+                      Mystery #{loc.order} · {loc.difficulty}
                     </p>
                     <h3 className="font-display text-lg font-bold mt-0.5">
-                      {stamp ? loc.name : `Mystery Checkpoint #${loc.order}`}
+                      {stamp ? loc.name : `Mystery Destination #${loc.order}`}
                     </h3>
                     <p className="text-xs text-[#030712]/65 dark:text-[#F5F1E8]/65">
-                      {stamp ? loc.subtitle : 'Submit a location photo to reveal & stamp'}
+                      {stamp ? loc.subtitle : 'Solve clue, arrive within 100 m & verify photo'}
                     </p>
                   </div>
 
-                  {/* Circular Passport Stamp Seal */}
                   <div
                     className={`w-14 h-14 rounded-full border-2 flex flex-col items-center justify-center shrink-0 text-[10px] font-mono-tabular font-bold ${
                       stamp
@@ -350,18 +435,17 @@ export const ExplorerPassport: React.FC = () => {
                 {stamp ? (
                   <div className="p-3 rounded-xl bg-[#102E2A]/10 dark:bg-[#102E2A]/45 text-xs space-y-1">
                     <p className="font-mono-tabular font-semibold text-[#10B981]">
-                      Stamp: {stamp.stampCode} · +{stamp.xpAwarded} XP
+                      Stamp: {stamp.stampCode} · +{stamp.xpAwarded} Credits
                     </p>
                     <p className="text-[#030712]/75 dark:text-[#F5F1E8]/75">
-                      Unlocked via {stamp.method.toUpperCase()} on{' '}
-                      {new Date(stamp.unlockedAt).toLocaleDateString()}
+                      Photo-verified on {new Date(stamp.unlockedAt).toLocaleDateString()}
                     </p>
                   </div>
                 ) : (
                   <div className="flex items-center justify-between pt-2 border-t border-[#102E2A]/10 dark:border-white/10 text-xs">
                     <span className="inline-flex items-center gap-1 text-[#030712]/65 dark:text-[#F5F1E8]/65">
                       <Mountain className="w-3.5 h-3.5" />
-                      +{loc.baseXp} base XP
+                      +{loc.baseXp} Credits
                     </span>
                     <button
                       type="button"
@@ -372,7 +456,7 @@ export const ExplorerPassport: React.FC = () => {
                       className="inline-flex items-center gap-1 font-semibold text-[#FFB800] hover:underline whitespace-nowrap shrink-0"
                     >
                       <MapPin className="w-3.5 h-3.5" />
-                      <span>Unlock Now</span>
+                      <span>Solve Mystery</span>
                     </button>
                   </div>
                 )}

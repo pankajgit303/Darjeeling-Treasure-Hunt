@@ -15,9 +15,9 @@ export default defineConfig(() => {
         includeAssets: ['icon.svg', 'apple-touch-icon.png', 'pwa-192x192.png', 'pwa-512x512.png'],
         manifest: {
           id: '/',
-          name: 'Darjeeling Quest AI',
-          short_name: 'DarjQuest',
-          description: 'AI-powered gamified treasure hunt across Darjeeling.',
+          name: 'CLOUDSPIRE – DARJEELING',
+          short_name: 'Cloudspire',
+          description: 'Explore Darjeeling across 20 real mysteries with AI clues, live GPS routing, and photo verification.',
           theme_color: '#102E2A',
           background_color: '#030712',
           display: 'standalone',

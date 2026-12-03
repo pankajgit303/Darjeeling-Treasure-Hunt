@@ -43,7 +43,7 @@ export function generateAutoQrToken(
   suffix = randomTokenSuffix(4)
 ): string {
   const slug = slugifyLocationName(name).toUpperCase().replace(/-/g, '').slice(0, 6) || 'SITE';
-  return `DQ26-${slug}-${suffix}`;
+  return `CLD26-${slug}-${suffix}`;
 }
 
 export function buildCheckpointQrPayload(locationId: string, qrSecretToken: string): string {
@@ -74,7 +74,7 @@ export async function downloadPrintableQrPosterPng(
   ctx.textAlign = 'center';
   ctx.fillStyle = '#FFB800';
   ctx.font = 'bold 20px sans-serif';
-  ctx.fillText('DARJEELING QUEST AI · CHECKPOINT BADGE', canvas.width / 2, 108);
+  ctx.fillText('CLOUDSPIRE – DARJEELING · CHECKPOINT BADGE', canvas.width / 2, 108);
 
   ctx.fillStyle = '#F5F1E8';
   ctx.font = 'bold 36px Georgia, serif';
@@ -87,7 +87,7 @@ export async function downloadPrintableQrPosterPng(
   ctx.fillStyle = '#10B981';
   ctx.font = '600 18px sans-serif';
   ctx.fillText(
-    `${loc.elevationMeters} m ASL · +${loc.baseXp} Base XP · ${loc.difficulty}`,
+    `${loc.elevationMeters} m ASL · +${loc.baseXp} Credits · ${loc.difficulty}`,
     canvas.width / 2,
     214
   );
@@ -116,7 +116,7 @@ export async function downloadPrintableQrPosterPng(
 
   ctx.fillStyle = '#D1D5DB';
   ctx.font = '18px sans-serif';
-  ctx.fillText('Scan with Darjeeling Quest Scanner to verify arrival', canvas.width / 2, 804);
+  ctx.fillText('Scan with CLOUDSPIRE – DARJEELING to verify arrival', canvas.width / 2, 804);
   ctx.fillText('and unlock your Explorer Passport stamp.', canvas.width / 2, 834);
 
   const link = document.createElement('a');
@@ -151,7 +151,7 @@ export async function downloadAutoPassportCardPng(opts: {
   ctx.textAlign = 'left';
   ctx.fillStyle = '#FFB800';
   ctx.font = 'bold 18px sans-serif';
-  ctx.fillText('DARJEELING QUEST AI · EXPEDITION PASSPORT', 76, 98);
+  ctx.fillText('CLOUDSPIRE – DARJEELING · EXPEDITION PASSPORT', 76, 98);
 
   ctx.fillStyle = '#F5F1E8';
   ctx.font = 'bold 40px sans-serif';
@@ -200,13 +200,13 @@ export function exportLocationsJson(locations: DestinationLocation[]): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `darjeeling-quest-locations-${new Date().toISOString().slice(0, 10)}.json`;
+  link.download = `cloudspire-darjeeling-locations-${new Date().toISOString().slice(0, 10)}.json`;
   link.click();
   URL.revokeObjectURL(url);
 }
 
 export function exportLeaderboardCsv(leaderboard: LeaderboardEntry[]): void {
-  const header = ['Rank', 'Username', 'UID', 'Level', 'XP', 'Stamps', 'Mode', 'Team'];
+  const header = ['Rank', 'Username', 'UID', 'Level', 'Credits', 'Verified Mysteries', 'Mode', 'Team'];
   const rows = leaderboard.map((entry, idx) => [
     String(idx + 1),
     `"${entry.username.replace(/"/g, '""')}"`,
@@ -222,7 +222,7 @@ export function exportLeaderboardCsv(leaderboard: LeaderboardEntry[]): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `darjeeling-quest-rankings-${new Date().toISOString().slice(0, 10)}.csv`;
+  link.download = `cloudspire-darjeeling-rankings-${new Date().toISOString().slice(0, 10)}.csv`;
   link.click();
   URL.revokeObjectURL(url);
 }

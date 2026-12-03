@@ -9,6 +9,7 @@ import {
   generatePassportId,
   isWithinCheckpointRadius,
   normalizeAnswer,
+  normalizeDifficulty,
   scoreAnswerMatch,
 } from './questLogic';
 
@@ -19,33 +20,39 @@ test('Haversine distance computes realistic Darjeeling separation', () => {
   assert.ok(dist > 900 && dist < 1150, `Expected ~1000m, got ${dist}`);
 });
 
-test('Checkpoint radius check validates arrival accurately', () => {
+test('100m Checkpoint radius check validates arrival accurately', () => {
   const batasia = { lat: 27.0168, lng: 88.2454 };
-  const near = { lat: 27.0172, lng: 88.2456 };
-  const far = { lat: 27.0439, lng: 88.2665 };
-  assert.equal(isWithinCheckpointRadius(near, batasia, 220).within, true);
-  assert.equal(isWithinCheckpointRadius(far, batasia, 220).within, false);
+  const near = { lat: 27.0172, lng: 88.2456 }; // ~49m away
+  const far = { lat: 27.0185, lng: 88.2465 }; // ~218m away
+  assert.equal(isWithinCheckpointRadius(near, batasia, 100).within, true);
+  assert.equal(isWithinCheckpointRadius(far, batasia, 100).within, false);
 });
 
-test('XP and level curve scale with difficulty and hint usage', () => {
+test('Credits and level curve scale with Easy, Hard, Extreme difficulty and hint usage', () => {
   assert.equal(calculateLevelFromXp(0), 1);
   assert.equal(calculateLevelFromXp(100), 2);
   assert.equal(calculateLevelFromXp(400), 3);
 
-  const beginnerNoHints = computeRewardXp(200, 'Beginner', 0, 1);
-  const legendaryNoHints = computeRewardXp(200, 'Legendary', 0, 1);
-  const beginnerTwoHints = computeRewardXp(200, 'Beginner', 2, 1);
+  assert.equal(normalizeDifficulty('Beginner'), 'Easy');
+  assert.equal(normalizeDifficulty('Explorer'), 'Hard');
+  assert.equal(normalizeDifficulty('Legendary'), 'Extreme');
 
-  assert.equal(beginnerNoHints, 200);
-  assert.equal(legendaryNoHints, 450);
-  assert.ok(beginnerTwoHints < beginnerNoHints);
+  const easyNoHints = computeRewardXp(200, 'Easy', 0, 1);
+  const hardNoHints = computeRewardXp(200, 'Hard', 0, 1);
+  const extremeNoHints = computeRewardXp(200, 'Extreme', 0, 1);
+  const easyTwoHints = computeRewardXp(200, 'Easy', 2, 1);
+
+  assert.equal(easyNoHints, 200);
+  assert.equal(hardNoHints, 300);
+  assert.equal(extremeNoHints, 450);
+  assert.ok(easyTwoHints < easyNoHints);
 });
 
-test('Completion percentage clamps cleanly between 0 and 100', () => {
-  assert.equal(computeCompletionPercent(0, 9), 0);
-  assert.equal(computeCompletionPercent(3, 9), 33);
-  assert.equal(computeCompletionPercent(9, 9), 100);
-  assert.equal(computeCompletionPercent(12, 9), 100);
+test('Completion percentage clamps cleanly across 20 mysteries', () => {
+  assert.equal(computeCompletionPercent(0, 20), 0);
+  assert.equal(computeCompletionPercent(7, 20), 35);
+  assert.equal(computeCompletionPercent(20, 20), 100);
+  assert.equal(computeCompletionPercent(24, 20), 100);
 });
 
 test('Answer normalization and matching handles punctuation and aliases', () => {
@@ -56,11 +63,11 @@ test('Answer normalization and matching handles punctuation and aliases', () => 
   assert.equal(scoreAnswerMatch('Chowrasta Mall', ['batasia loop']), false);
 });
 
-test('Passport ID generation is deterministic and well-formed', () => {
+test('Passport ID generation is deterministic with CLD26 prefix', () => {
   const id1 = generatePassportId('explorer-123');
   const id2 = generatePassportId('explorer-123');
   assert.equal(id1, id2);
-  assert.match(id1, /^GHUM26-\d{6}$/);
+  assert.match(id1, /^CLD26-\d{6}$/);
 });
 
 test('Suspicious GPS jump detector catches unrealistic teleport speeds', () => {

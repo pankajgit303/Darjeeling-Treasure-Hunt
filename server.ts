@@ -110,7 +110,7 @@ if (globalThis.customElements && !globalThis.customElements.get("vite-error-over
   }
 
   httpServer.listen(PORT, '0.0.0.0', () => {
-    console.log(`Darjeeling Quest AI server listening on http://localhost:${PORT}`);
+    console.log(`CLOUDSPIRE – DARJEELING server listening on http://localhost:${PORT}`);
   });
 }
 

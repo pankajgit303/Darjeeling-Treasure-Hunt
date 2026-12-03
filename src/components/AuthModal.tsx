@@ -38,7 +38,7 @@ export const AuthModal: React.FC = () => {
   } = useQuestStore();
 
   const [mode, setMode] = useState<AdventureMode>('Expedition Challenge');
-  const [difficulty, setDifficulty] = useState<DifficultyLevel>('Explorer');
+  const [difficulty, setDifficulty] = useState<DifficultyLevel>('Hard');
   const [authTab, setAuthTab] = useState<'signin' | 'register' | 'reset'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -190,7 +190,7 @@ export const AuthModal: React.FC = () => {
             <Compass className="w-5 h-5 text-[#FFB800]" />
             <div>
               <h2 id="auth-modal-heading" className="text-lg font-bold">
-                {postAuthView === 'admin' ? 'Admin Dashboard Sign In' : 'Sign In to Darjeeling Quest AI'}
+                {postAuthView === 'admin' ? 'Admin Dashboard Sign In' : 'Sign In to CLOUDSPIRE – DARJEELING'}
               </h2>
               <p className="text-xs text-[#030712]/65 dark:text-[#F5F1E8]/65">
                 {postAuthView === 'admin'
@@ -241,14 +241,14 @@ export const AuthModal: React.FC = () => {
 
             <div>
               <p className="text-xs font-semibold text-[#102E2A] dark:text-[#FFB800] mb-1.5">
-                Difficulty & XP Multiplier
+                Difficulty &amp; Credits Multiplier
               </p>
               <div className="grid grid-cols-3 gap-2">
                 {(
                   [
-                    { id: 'Beginner', mult: '1.0x XP' },
-                    { id: 'Explorer', mult: '1.5x XP' },
-                    { id: 'Legendary', mult: '2.25x XP' },
+                    { id: 'Easy', mult: '1.0x Credits' },
+                    { id: 'Hard', mult: '1.5x Credits' },
+                    { id: 'Extreme', mult: '2.25x Credits' },
                   ] as { id: DifficultyLevel; mult: string }[]
                 ).map((item) => (
                   <button

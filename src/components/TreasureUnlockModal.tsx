@@ -51,7 +51,7 @@ export const TreasureUnlockModal: React.FC = () => {
             {lastTreasureUnlock.location.name}
           </h2>
           <p className="font-mono-tabular text-sm font-semibold text-[#10B981]">
-            +{lastTreasureUnlock.xpAwarded} XP · Passport Stamp {lastTreasureUnlock.stampCode}
+            +{lastTreasureUnlock.xpAwarded} Credits · Stamp {lastTreasureUnlock.stampCode}
           </p>
         </div>
 
@@ -73,7 +73,7 @@ export const TreasureUnlockModal: React.FC = () => {
             className="flex-1 inline-flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg bg-[#FFB800] text-[#030712] font-bold text-sm hover:bg-[#e5a600]"
           >
             <Award className="w-4 h-4" />
-            View Passport Stamp
+            View Badges &amp; Passport
           </button>
           <button
             type="button"

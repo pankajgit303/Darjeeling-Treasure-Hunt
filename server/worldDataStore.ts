@@ -8,6 +8,7 @@ import {
   SuspiciousSubmissionLog,
   TeamInfo,
 } from '../src/types/quest.js';
+import { normalizeDifficulty } from '../src/utils/questLogic.js';
 import { SERVER_LOCATION_ANSWERS, ServerLocationAnswer } from './riddleAnswers.js';
 
 export interface DarjeelingConditions {
@@ -33,6 +34,7 @@ export interface PersistedWorldState {
   leaderboard: LeaderboardEntry[];
   teams: TeamInfo[];
   submissions: SuspiciousSubmissionLog[];
+  claimedCheckpoints: Record<string, string[]>;
 }
 
 const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
@@ -56,12 +58,13 @@ export function describeWmoWeatherCode(code: number): string {
 
 export function buildServerLocationTarget(loc: DestinationLocation): ServerLocationAnswer {
   const curated = SERVER_LOCATION_ANSWERS[loc.id];
+  const clampedRadius = Math.min(100, Math.max(20, Number(loc.checkpointRadiusMeters) || 100));
   if (curated) {
     return {
       ...curated,
       canonicalName: loc.name,
       coords: loc.coords,
-      checkpointRadiusMeters: loc.checkpointRadiusMeters,
+      checkpointRadiusMeters: clampedRadius,
       baseXp: loc.baseXp,
       stampCode: loc.stampCode,
       qrSecretToken: loc.qrSecretToken,
@@ -82,10 +85,10 @@ export function buildServerLocationTarget(loc: DestinationLocation): ServerLocat
     canonicalName: loc.name,
     acceptedAliases: aliases.length > 0 ? aliases : [normalized],
     coords: loc.coords,
-    checkpointRadiusMeters: loc.checkpointRadiusMeters || 220,
+    checkpointRadiusMeters: clampedRadius,
     baseXp: loc.baseXp || 200,
-    stampCode: loc.stampCode || `DQ26-${loc.id.toUpperCase().slice(0, 8)}`,
-    qrSecretToken: loc.qrSecretToken || `DQ26-${loc.id.toUpperCase().slice(0, 10)}`,
+    stampCode: loc.stampCode || `CLD-${loc.id.toUpperCase().slice(0, 8)}`,
+    qrSecretToken: loc.qrSecretToken || `CLD26-${loc.id.toUpperCase().slice(0, 10)}`,
     verifiedFacts: loc.historySummary || `${loc.name} (${loc.elevationMeters} m) — ${loc.subtitle}.`,
   };
 }
@@ -97,6 +100,24 @@ export function createInitialWorldState(): PersistedWorldState {
     leaderboard: [],
     teams: [],
     submissions: [],
+    claimedCheckpoints: {},
+  };
+}
+
+function normalizePersistedLocation(loc: DestinationLocation): DestinationLocation {
+  const fallback = DARJEELING_LOCATIONS.find((d) => d.id === loc.id);
+  const rawRiddles = loc.defaultRiddles as unknown as Record<string, string> | undefined;
+  return {
+    ...loc,
+    difficulty: normalizeDifficulty(loc.difficulty),
+    checkpointRadiusMeters: fallback
+      ? 100
+      : Math.min(100, Math.max(20, Number(loc.checkpointRadiusMeters) || 100)),
+    defaultRiddles: {
+      Easy: rawRiddles?.Easy || rawRiddles?.Beginner || fallback?.defaultRiddles.Easy || '',
+      Hard: rawRiddles?.Hard || rawRiddles?.Explorer || fallback?.defaultRiddles.Hard || '',
+      Extreme: rawRiddles?.Extreme || rawRiddles?.Legendary || fallback?.defaultRiddles.Extreme || '',
+    },
   };
 }
 
@@ -120,16 +141,31 @@ export class WorldDataStore {
       if (fs.existsSync(this.filePath)) {
         const raw = fs.readFileSync(this.filePath, 'utf-8');
         const parsed = JSON.parse(raw) as Partial<PersistedWorldState>;
+        const defaultIds = new Set(DARJEELING_LOCATIONS.map((d) => d.id));
+        let locations: DestinationLocation[] = [...DARJEELING_LOCATIONS];
+
+        if (Array.isArray(parsed.locations) && parsed.locations.length > 0) {
+          const allOldDefaults =
+            parsed.locations.length <= 9 &&
+            parsed.locations.every((l) => defaultIds.has(l.id));
+          if (!allOldDefaults) {
+            locations = parsed.locations.map(normalizePersistedLocation);
+          }
+        }
+
         return {
-          locations: Array.isArray(parsed.locations) && parsed.locations.length > 0
-            ? parsed.locations
-            : [...DARJEELING_LOCATIONS],
-          events: Array.isArray(parsed.events) && parsed.events.length > 0
-            ? parsed.events
-            : [...INITIAL_EVENTS],
+          locations,
+          events:
+            Array.isArray(parsed.events) && parsed.events.length > 0
+              ? parsed.events
+              : [...INITIAL_EVENTS],
           leaderboard: Array.isArray(parsed.leaderboard) ? parsed.leaderboard : [],
           teams: Array.isArray(parsed.teams) ? parsed.teams : [],
           submissions: Array.isArray(parsed.submissions) ? parsed.submissions : [],
+          claimedCheckpoints:
+            parsed.claimedCheckpoints && typeof parsed.claimedCheckpoints === 'object'
+              ? parsed.claimedCheckpoints
+              : {},
         };
       }
     } catch {
@@ -159,11 +195,12 @@ export class WorldDataStore {
   }
 
   upsertLocation(loc: DestinationLocation): DestinationLocation[] {
-    const idx = this.state.locations.findIndex((l) => l.id === loc.id);
+    const normalized = normalizePersistedLocation(loc);
+    const idx = this.state.locations.findIndex((l) => l.id === normalized.id);
     if (idx >= 0) {
-      this.state.locations[idx] = loc;
+      this.state.locations[idx] = normalized;
     } else {
-      this.state.locations.push(loc);
+      this.state.locations.push(normalized);
     }
     this.save();
     return this.state.locations;
@@ -191,7 +228,7 @@ export class WorldDataStore {
 
   replaceLocations(locs: DestinationLocation[]): DestinationLocation[] {
     if (Array.isArray(locs) && locs.length > 0) {
-      this.state.locations = [...locs].sort((a, b) => a.order - b.order);
+      this.state.locations = locs.map(normalizePersistedLocation).sort((a, b) => a.order - b.order);
       this.save();
     }
     return this.state.locations;
@@ -222,7 +259,9 @@ export class WorldDataStore {
   }
 
   getLeaderboard(): LeaderboardEntry[] {
-    return [...this.state.leaderboard].sort((a, b) => b.xp - a.xp);
+    return [...this.state.leaderboard].sort(
+      (a, b) => b.xp - a.xp || b.stampsCount - a.stampsCount
+    );
   }
 
   upsertLeaderboardEntry(entry: LeaderboardEntry): LeaderboardEntry[] {
@@ -232,6 +271,7 @@ export class WorldDataStore {
       this.state.leaderboard[idx] = {
         ...prev,
         ...entry,
+        avatarUrl: entry.avatarUrl !== undefined ? entry.avatarUrl : prev.avatarUrl,
         xp: Math.max(prev.xp, entry.xp),
         level: Math.max(prev.level, entry.level),
         stampsCount: Math.max(prev.stampsCount, entry.stampsCount),
@@ -241,6 +281,24 @@ export class WorldDataStore {
     }
     this.save();
     return this.getLeaderboard();
+  }
+
+  hasClaimedCheckpoint(actorKey: string, locationId: string): boolean {
+    if (!actorKey || !locationId) return false;
+    const claimed = this.state.claimedCheckpoints?.[actorKey];
+    return Array.isArray(claimed) && claimed.includes(locationId);
+  }
+
+  markClaimedCheckpoint(actorKey: string, locationId: string): void {
+    if (!actorKey || !locationId) return;
+    if (!this.state.claimedCheckpoints) {
+      this.state.claimedCheckpoints = {};
+    }
+    const existing = this.state.claimedCheckpoints[actorKey] || [];
+    if (!existing.includes(locationId)) {
+      this.state.claimedCheckpoints[actorKey] = [...existing, locationId];
+      this.save();
+    }
   }
 
   createTeam(name: string, creatorUsername: string, creatorXp = 0): TeamInfo {
@@ -260,7 +318,7 @@ export class WorldDataStore {
     const created: TeamInfo = {
       id,
       name: cleanName,
-      code: `DARJ-${codeSuffix}`,
+      code: `CLD-${codeSuffix}`,
       members: [creatorUsername],
       totalXp: Math.max(0, creatorXp),
     };

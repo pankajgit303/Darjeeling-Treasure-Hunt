@@ -93,7 +93,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
       <header className="relative z-10 flex items-center justify-between px-6 py-5 sm:px-10">
         <div className="flex items-center gap-2.5 text-sm font-semibold tracking-wide text-[#F5F1E8]/85">
           <Compass className="w-5 h-5 text-[#FFB800] animate-spin" style={{ animationDuration: '9s' }} />
-          <span>DARJEELING HIMALAYAN EXPEDITION</span>
+          <span>CLOUDSPIRE · DARJEELING MYSTERY EXPEDITION</span>
         </div>
 
         <button
@@ -113,7 +113,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
         </div>
 
         <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-[#F5F1E8]">
-          Darjeeling Quest AI
+          CLOUDSPIRE – DARJEELING
         </h1>
         <p className="mt-2 font-adventure text-sm sm:text-base tracking-[0.22em] uppercase text-[#FFB800]">
           Discover · Decode · Explore
@@ -140,7 +140,7 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
       {/* Bottom Progress Bar */}
       <div className="relative z-10 w-full max-w-xl mx-auto px-6 pb-10">
         <div className="flex items-center justify-between text-xs font-mono-tabular text-[#F5F1E8]/80 mb-2">
-          <span>Preparing Himalayan Coordinates & Gemini Riddles</span>
+          <span>Preparing 20 Heritage Trails &amp; AI Mysteries</span>
           <span className="text-[#FFB800] font-semibold">{progress}%</span>
         </div>
         <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">

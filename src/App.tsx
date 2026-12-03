@@ -41,7 +41,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('Darjeeling Quest ErrorBoundary:', error, info);
+    console.error('CLOUDSPIRE – DARJEELING ErrorBoundary:', error, info);
   }
 
   render() {
@@ -58,7 +58,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, ErrorBoundaryS
               onClick={() => window.location.reload()}
               className="px-4 py-2 rounded-lg bg-[#FFB800] text-[#030712] text-xs font-bold"
             >
-              Reload Darjeeling Quest
+              Reload CLOUDSPIRE – DARJEELING
             </button>
           </div>
         </div>
@@ -153,7 +153,7 @@ export default function App() {
       const baseProfile = buildProfileFromFirebaseUser(
         fbUser,
         currentPlayer?.adventureMode || 'Expedition Challenge',
-        currentPlayer?.difficulty || store.preferredDifficulty || 'Explorer'
+        currentPlayer?.difficulty || store.preferredDifficulty || 'Hard'
       );
       if (!currentPlayer || currentPlayer.uid !== fbUser.uid || currentPlayer.emailVerified !== fbUser.emailVerified) {
         setAuthenticatedPlayer(baseProfile);
@@ -204,7 +204,7 @@ export default function App() {
 
         <Navbar />
 
-        <main>
+        <main className="pb-24">
           {activeView === 'home' && <HomePage />}
           {activeView === 'dashboard' && <PlayerDashboard />}
           {activeView === 'quest' && (
