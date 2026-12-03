@@ -209,6 +209,9 @@ export function formatFirebaseAuthError(err: unknown): string {
         : 'this domain';
     return `Domain "${host}" is not authorized for Firebase Authentication yet. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains, or click "Continue as Guest" below to play immediately.`;
   }
+  if (raw.includes('auth/configuration-not-found') || raw.includes('CONFIGURATION_NOT_FOUND')) {
+    return 'Firebase Authentication is not set up for this project yet. Open Firebase Console → Authentication → click "Get started", then under Sign-in method enable Google (and Email/Password). Or click "Continue as Guest" to play now.';
+  }
   if (raw.includes('auth/invalid-api-key') || raw.includes('auth/app-not-authorized')) {
     return 'Firebase Authentication app configuration error. Verify your Firebase project API key and authorized web app settings.';
   }
