@@ -68,4 +68,25 @@ console.error = (...args: unknown[]) => {
   }
 };
 
+if (typeof window !== 'undefined' && import.meta.env.DEV) {
+  if ('serviceWorker' in navigator) {
+    void navigator.serviceWorker
+      .getRegistrations()
+      .then((registrations) => Promise.all(registrations.map((reg) => reg.unregister())))
+      .catch(() => {});
+  }
+  if ('caches' in window) {
+    void caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((k) => k.includes('workbox') || k.includes('vite') || k.includes('precache'))
+            .map((k) => caches.delete(k))
+        )
+      )
+      .catch(() => {});
+  }
+}
+
 createRoot(document.getElementById('root')!).render(<App />);

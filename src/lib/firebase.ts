@@ -192,8 +192,12 @@ export function formatFirebaseAuthError(err: unknown): string {
   if (raw.includes('auth/operation-not-supported-in-this-environment')) {
     return 'Google Sign-In popup is not supported in this browser environment. Try opening the app in a standard browser tab.';
   }
-  if (raw.includes('auth/operation-not-allowed') || raw.includes('auth/admin-restricted-operation')) {
-    return 'This sign-in provider is not enabled yet in Firebase Authentication Console (enable Email/Password and Google sign-in methods).';
+  if (
+    raw.includes('auth/operation-not-allowed') ||
+    raw.includes('auth/admin-restricted-operation') ||
+    raw.includes('PASSWORD_LOGIN_DISABLED')
+  ) {
+    return 'Email/Password sign-in is not enabled yet in Firebase Authentication Console. Use "Continue with Google" above, or enable Email/Password under Firebase Console → Authentication → Sign-in method.';
   }
   if (raw.includes('auth/too-many-requests')) {
     return 'Too many attempts. Please wait a moment before trying again.';
@@ -378,14 +382,14 @@ const profileSyncInFlight = new Map<string, Promise<PlayerProfile>>();
 
 export async function syncUserProfileToFirestore(
   profile: PlayerProfile,
-  options?: { preferIncomingSettings?: boolean }
+  options?: { preferIncomingSettings?: boolean; overwriteIdentity?: boolean }
 ): Promise<PlayerProfile> {
   if (!auth.currentUser) return profile;
   const uid = auth.currentUser.uid;
 
   const existingPromise = profileSyncInFlight.get(uid);
   if (existingPromise) {
-    if (!options?.preferIncomingSettings) {
+    if (!options?.preferIncomingSettings && !options?.overwriteIdentity) {
       return existingPromise;
     }
     await existingPromise.catch(() => undefined);
@@ -439,15 +443,18 @@ export async function syncUserProfileToFirestore(
           ? normalizeDifficulty(mergedProfile.difficulty)
           : normalizeDifficulty(typeof data.difficulty === 'string' ? data.difficulty : mergedProfile.difficulty);
 
+        const storedName = String(data.username || '').trim().slice(0, 48);
         const safePersistedName =
-          mergedProfile.username.trim().length >= 2
+          options?.overwriteIdentity && mergedProfile.username.trim().length >= 2
             ? mergedProfile.username.trim().slice(0, 48)
-            : String(data.username || safeUsername).trim().slice(0, 48) || 'Cloudspire Explorer';
+            : storedName.length >= 2
+              ? storedName
+              : safeUsername;
         const boundedXp = Math.min(1000000, Math.max(0, persistedXp));
         const boundedLevel = Math.min(200, Math.max(1, persistedLevel));
         const boundedStreak = Math.min(3650, Math.max(0, persistedStreak));
 
-        const resolvedAvatar = options?.preferIncomingSettings
+        const resolvedAvatar = options?.overwriteIdentity
           ? sanitizeAvatarUrl(mergedProfile.avatarUrl) || sanitizeAvatarUrl(String(data.avatarUrl || ''))
           : sanitizeAvatarUrl(String(data.avatarUrl || '')) || sanitizeAvatarUrl(mergedProfile.avatarUrl);
 

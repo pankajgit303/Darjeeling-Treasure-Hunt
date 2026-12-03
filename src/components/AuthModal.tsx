@@ -85,6 +85,7 @@ export const AuthModal: React.FC = () => {
     try {
       hydrated = await syncUserProfileToFirestore(profile, {
         preferIncomingSettings: postAuthView !== 'admin',
+        overwriteIdentity: authTab === 'register',
       });
     } catch (syncErr) {
       if (isTransientOfflineSyncError(syncErr)) {
@@ -98,8 +99,12 @@ export const AuthModal: React.FC = () => {
     if (hydrated.isAdmin) {
       void seedDefaultLocationsIfEmptyInFirestore(locations).catch(() => {});
     }
-    const savedStamps = await fetchUserProgressFromFirestore(user.uid, locations).catch(() => []);
-    if (savedStamps.length > 0) setStamps(savedStamps);
+    try {
+      const savedStamps = await fetchUserProgressFromFirestore(user.uid, locations);
+      setStamps(savedStamps);
+    } catch {
+      // Keep hydrated stamps on transient network error
+    }
 
     const targetView = postAuthView || (hydrated.isAdmin ? 'admin' : 'dashboard');
     setPostAuthView(null);

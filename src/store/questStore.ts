@@ -302,17 +302,33 @@ export const useQuestStore = create<QuestStoreState>()(
       },
 
       setAuthenticatedPlayer: (profile) => {
+        const state = get();
         const normalizedProfile: PlayerProfile = {
           ...profile,
           difficulty: normalizeDifficulty(profile.difficulty),
         };
+        const isDifferentUser = Boolean(state.player && state.player.uid !== normalizedProfile.uid);
         const selected =
-          get().locations.find((l) => l.id === get().selectedLocationId) || get().locations[0];
+          state.locations.find((l) => l.id === state.selectedLocationId) || state.locations[0];
         set({
           player: normalizedProfile,
           preferredDifficulty: normalizedProfile.difficulty,
           preferredLanguage: normalizedProfile.language,
           authModalOpen: false,
+          leaderboard: state.leaderboard.map((row) => ({
+            ...row,
+            isCurrentUser: row.uid === normalizedProfile.uid,
+          })),
+          ...(isDifferentUser
+            ? {
+                stamps: [],
+                solvedRiddleIds: [],
+                solvedLogicIds: [],
+                dailyChallenges: INITIAL_DAILY_CHALLENGES,
+                team: null,
+                lastTreasureUnlock: null,
+              }
+            : {}),
           activeRiddle: selected
             ? buildDefaultRiddle(selected, normalizedProfile.difficulty, normalizedProfile.language)
             : null,
@@ -341,6 +357,7 @@ export const useQuestStore = create<QuestStoreState>()(
           dailyChallenges: INITIAL_DAILY_CHALLENGES,
           lastTreasureUnlock: null,
           team: null,
+          leaderboard: state.leaderboard.map((row) => ({ ...row, isCurrentUser: false })),
         })),
 
       updateAdventureSettings: (adventureMode, difficulty, language) => {
@@ -386,7 +403,10 @@ export const useQuestStore = create<QuestStoreState>()(
         set({ player: updatedPlayer, leaderboard: updatedLeaderboard });
 
         void updateFirebaseDisplayName(cleanName);
-        void syncUserProfileToFirestore(updatedPlayer, { preferIncomingSettings: true }).catch(() => {});
+        void syncUserProfileToFirestore(updatedPlayer, {
+          preferIncomingSettings: true,
+          overwriteIdentity: true,
+        }).catch(() => {});
         void syncStampAndLeaderboardToFirestore(updatedPlayer, null, state.stamps.length).catch(() => {});
         postLeaderboardEntry({
           uid: updatedPlayer.uid,

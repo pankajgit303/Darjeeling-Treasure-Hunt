@@ -150,26 +150,33 @@ export default function App() {
       }
 
       const currentPlayer = store.player;
-      const baseProfile = buildProfileFromFirebaseUser(
-        fbUser,
-        currentPlayer?.adventureMode || 'Expedition Challenge',
-        currentPlayer?.difficulty || store.preferredDifficulty || 'Hard'
-      );
-      if (!currentPlayer || currentPlayer.uid !== fbUser.uid || currentPlayer.emailVerified !== fbUser.emailVerified) {
+      const sameUser = Boolean(currentPlayer && currentPlayer.uid === fbUser.uid);
+      const baseProfile = {
+        ...buildProfileFromFirebaseUser(
+          fbUser,
+          sameUser ? currentPlayer!.adventureMode : 'Expedition Challenge',
+          sameUser ? currentPlayer!.difficulty : store.preferredDifficulty || 'Hard'
+        ),
+        language: sameUser ? currentPlayer!.language : store.preferredLanguage || 'en',
+        ...(sameUser && currentPlayer?.username ? { username: currentPlayer.username } : {}),
+        ...(sameUser && currentPlayer?.avatarUrl ? { avatarUrl: currentPlayer.avatarUrl } : {}),
+      };
+      if (!sameUser || currentPlayer?.emailVerified !== fbUser.emailVerified) {
         setAuthenticatedPlayer(baseProfile);
       }
 
       void syncUserProfileToFirestore(baseProfile)
         .then(async (hydrated) => {
-          setAuthenticatedPlayer(hydrated);
+          setAuthenticatedPlayer({
+            ...hydrated,
+            language: sameUser ? currentPlayer!.language : store.preferredLanguage || hydrated.language,
+          });
           if (hydrated.isAdmin) {
             void seedDefaultLocationsIfEmptyInFirestore(useQuestStore.getState().locations).catch(() => {});
           }
           const locs = useQuestStore.getState().locations;
           const stamps = await fetchUserProgressFromFirestore(fbUser.uid, locs);
-          if (stamps.length > 0) {
-            setStamps(stamps);
-          }
+          setStamps(stamps);
         })
         .catch(() => {});
     });
