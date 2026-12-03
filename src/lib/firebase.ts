@@ -669,19 +669,47 @@ export function subscribeLocationsFromFirestore(
   onUpdate: (locations: DestinationLocation[]) => void
 ): () => void {
   const path = 'locations';
-  return onSnapshot(
-    collection(db, path),
-    (snap) => {
-      if (snap.empty) return;
-      const mapped = snap.docs
-        .map((d, idx) => docToDestinationLocation(d.data(), d.id, idx))
-        .sort((a, b) => a.order - b.order);
-      onUpdate(mapped);
-    },
-    (error) => {
-      console.error('Firestore Locations Live Sync Error:', error);
+  let disposed = false;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+  let currentUnsub: (() => void) | null = null;
+
+  const attach = (attempt: number) => {
+    if (disposed) return;
+    currentUnsub = onSnapshot(
+      collection(db, path),
+      (snap) => {
+        if (snap.empty) return;
+        const mapped = snap.docs
+          .map((d, idx) => docToDestinationLocation(d.data(), d.id, idx))
+          .sort((a, b) => a.order - b.order);
+        onUpdate(mapped);
+      },
+      (error) => {
+        if (disposed) return;
+        if (attempt < 2) {
+          retryTimer = setTimeout(() => {
+            if (!disposed) attach(attempt + 1);
+          }, 2500);
+          return;
+        }
+        console.warn('Firestore Locations Live Sync paused (using local/API locations):', error);
+      }
+    );
+  };
+
+  attach(0);
+
+  return () => {
+    disposed = true;
+    if (retryTimer) {
+      clearTimeout(retryTimer);
+      retryTimer = null;
     }
-  );
+    if (currentUnsub) {
+      currentUnsub();
+      currentUnsub = null;
+    }
+  };
 }
 
 export async function seedDefaultLocationsIfEmptyInFirestore(

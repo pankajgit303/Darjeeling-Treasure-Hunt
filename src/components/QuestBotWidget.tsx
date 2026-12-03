@@ -240,14 +240,16 @@ export const QuestBotWidget: React.FC = () => {
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={() => setQuestBotOpen(!questBotOpen)}
-        aria-label={questBotOpen ? 'Close QuestBot Assistant' : 'Open QuestBot Assistant'}
-        className="w-14 h-14 rounded-full bg-white shadow-2xl ring-2 ring-[#FFB800]/75 hover:ring-[#FFB800] flex items-center justify-center hover:scale-105 transition-all overflow-hidden"
-      >
-        <AssistantLogo className="w-full h-full" />
-      </button>
+      {!questBotOpen && (
+        <button
+          type="button"
+          onClick={() => setQuestBotOpen(true)}
+          aria-label="Open QuestBot Assistant"
+          className="w-14 h-14 rounded-full bg-white shadow-2xl ring-2 ring-[#FFB800]/75 hover:ring-[#FFB800] flex items-center justify-center hover:scale-105 transition-all overflow-hidden"
+        >
+          <AssistantLogo className="w-full h-full" />
+        </button>
+      )}
     </div>
   );
 };
