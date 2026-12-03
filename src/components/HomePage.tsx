@@ -3,26 +3,20 @@ import {
   ArrowRight,
   Award,
   Bot,
-  Brain,
   Camera,
-  CheckCircle2,
   Coins,
   Compass,
-  HelpCircle,
-  Lightbulb,
   MapPin,
   Mountain,
-  Puzzle,
   Sparkles,
   TrainFront,
   Trophy,
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { ACHIEVEMENT_BADGES, FESTIVAL_REWARDS } from '../data/darjeelingLocations';
-import { LOGIC_CHALLENGES } from '../data/logicChallenges';
 import { useQuestStore } from '../store/questStore';
-import { DifficultyLevel, LogicChallenge } from '../types/quest';
-import { computeCompletionPercent, normalizeAnswer } from '../utils/questLogic';
+import { DifficultyLevel } from '../types/quest';
+import { computeCompletionPercent } from '../utils/questLogic';
 import { LocationArtwork } from './LocationArtwork';
 import { ToyTrain3D } from './three/ToyTrain3D';
 
@@ -32,21 +26,14 @@ export const HomePage: React.FC = () => {
     stamps,
     player,
     preferredDifficulty,
-    solvedLogicIds,
     liveConditions,
     setActiveView,
     setPostAuthView,
     setAuthModalOpen,
     selectLocation,
-    completeLogicChallenge,
   } = useQuestStore();
 
   const [difficultyFilter, setDifficultyFilter] = useState<'All' | DifficultyLevel>('All');
-  const [logicInputs, setLogicInputs] = useState<Record<string, string>>({});
-  const [logicHintsOpen, setLogicHintsOpen] = useState<Record<string, boolean>>({});
-  const [logicFeedback, setLogicFeedback] = useState<
-    Record<string, { ok: boolean; message: string }>
-  >({});
 
   const unlockedIds = new Set(stamps.map((s) => s.locationId));
   const customCount = Math.max(0, locations.length - 20);
@@ -89,46 +76,8 @@ export const HomePage: React.FC = () => {
     }
   };
 
-  const handleSubmitLogic = (challenge: LogicChallenge) => {
-    const rawGuess = (logicInputs[challenge.id] || '').trim();
-    if (!rawGuess) {
-      setLogicFeedback((prev) => ({
-        ...prev,
-        [challenge.id]: { ok: false, message: 'Select or enter an answer first.' },
-      }));
-      return;
-    }
-    const normalizedGuess = normalizeAnswer(rawGuess);
-    const validAnswers = [challenge.correctAnswer, ...(challenge.acceptedAliases || [])].map(
-      normalizeAnswer
-    );
-    const isCorrect = validAnswers.includes(normalizedGuess);
-    if (!isCorrect) {
-      setLogicFeedback((prev) => ({
-        ...prev,
-        [challenge.id]: {
-          ok: false,
-          message: 'Not quite! Toggle the hint or re-check the numbers and wording.',
-        },
-      }));
-      return;
-    }
-    const newlyAwarded = completeLogicChallenge(challenge.id, challenge.xpReward);
-    setLogicFeedback((prev) => ({
-      ...prev,
-      [challenge.id]: {
-        ok: true,
-        message: newlyAwarded
-          ? player
-            ? `Correct! +${challenge.xpReward} Credits added. ${challenge.explanation}`
-            : `Correct! Sign in anytime to bank bonus credits. ${challenge.explanation}`
-          : challenge.explanation,
-      },
-    }));
-  };
-
   return (
-    <div className="space-y-16 pb-16 overflow-x-hidden">
+    <div className="space-y-10 sm:space-y-16 pb-8 sm:pb-16 overflow-x-clip">
       {/* Full-Screen Cinematic Hero Section */}
       <section className="relative overflow-hidden border-b border-[#102E2A]/15 dark:border-white/10">
         <div className="absolute inset-0">
@@ -146,18 +95,18 @@ export const HomePage: React.FC = () => {
           />
         </div>
 
-        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-12 sm:py-16 lg:py-20 grid lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+        <div className="relative z-10 max-w-7xl mx-auto px-4 sm:px-6 py-8 sm:py-16 lg:py-20 grid lg:grid-cols-12 gap-6 lg:gap-10 items-center">
           <motion.div
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.55 }}
-            className="lg:col-span-7 min-w-0 space-y-6 text-[#F5F1E8]"
+            className="lg:col-span-7 min-w-0 space-y-4 sm:space-y-6 text-[#F5F1E8]"
           >
-            <p className="text-xs sm:text-sm font-semibold tracking-[0.18em] uppercase text-[#FFB800]">
+            <p className="text-xs sm:text-sm font-semibold tracking-[0.16em] sm:tracking-[0.18em] uppercase text-[#FFB800]">
               CLOUDSPIRE – DARJEELING · 20 Heritage Mysteries
             </p>
 
-            <h1 className="font-display text-4xl sm:text-5xl lg:text-6xl font-bold leading-[1.06] tracking-tight">
+            <h1 className="font-display text-3xl sm:text-5xl lg:text-6xl font-bold leading-[1.08] tracking-tight">
               Every Mountain Hides a Mystery.
             </h1>
 
@@ -236,7 +185,7 @@ export const HomePage: React.FC = () => {
                 </span>
                 <span className="font-mono-tabular text-[#10B981]">DHR 1881</span>
               </div>
-              <div className="h-[260px] sm:h-[300px]">
+              <div className="h-[220px] sm:h-[300px]">
                 <ToyTrain3D />
               </div>
               <p className="text-xs text-[#F5F1E8]/70 pt-2">
@@ -249,13 +198,13 @@ export const HomePage: React.FC = () => {
 
       {/* Explorer Live Progress, Credits & Achievements Strip */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6">
-        <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-5 sm:p-6 shadow-sm">
+        <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-4 sm:p-6 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="space-y-1">
+            <div className="space-y-1 min-w-0">
               <p className="text-xs font-semibold uppercase tracking-widest text-[#10B981]">
                 {player ? `Welcome back, ${player.username}` : 'CLOUDSPIRE Progress Tracker'}
               </p>
-              <h2 className="font-display text-xl sm:text-2xl font-bold">
+              <h2 className="font-display text-lg sm:text-2xl font-bold">
                 {player
                   ? `${stamps.length} of ${locations.length} Mysteries Verified (${completionPct}%)`
                   : 'Sign In to Track Verified Mysteries, Credits & 6 Cloudspire Badges'}
@@ -270,13 +219,6 @@ export const HomePage: React.FC = () => {
                 <Award className="w-4 h-4" />
                 {earnedBadgesCount}/6 Badges
               </span>
-              <a
-                href="#logic-section"
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#8B5CF6] text-white text-xs font-semibold hover:opacity-90"
-              >
-                <Brain className="w-3.5 h-3.5" />
-                Logic Challenges ({solvedLogicIds.length}/{LOGIC_CHALLENGES.length})
-              </a>
             </div>
           </div>
 
@@ -286,146 +228,6 @@ export const HomePage: React.FC = () => {
               style={{ width: `${Math.max(2, completionPct)}%` }}
             />
           </div>
-        </div>
-      </section>
-
-      {/* Clearly Visible Logic Section on Home Screen */}
-      <section id="logic-section" className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
-        <div className="flex flex-wrap items-end justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-[#8B5CF6] flex items-center gap-1.5">
-              <Brain className="w-3.5 h-3.5" />
-              CLOUDSPIRE Logic Arena
-            </p>
-            <h2 className="font-display text-2xl sm:text-3xl font-bold mt-1">
-              Interactive Logic Puzzles, Brain Teasers &amp; Reasoning
-            </h2>
-            <p className="text-xs sm:text-sm text-[#030712]/70 dark:text-[#F5F1E8]/70 mt-1">
-              Sharpen your mind between mountain checkpoints and earn bonus credits for every solved challenge.
-            </p>
-          </div>
-          <span className="px-3 py-1.5 rounded-xl border border-[#8B5CF6]/35 bg-[#8B5CF6]/10 text-xs font-mono-tabular font-semibold text-[#8B5CF6]">
-            {solvedLogicIds.length}/{LOGIC_CHALLENGES.length} Logic Solved
-          </span>
-        </div>
-
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
-          {LOGIC_CHALLENGES.map((challenge) => {
-            const isSolved = solvedLogicIds.includes(challenge.id);
-            const fb = logicFeedback[challenge.id];
-            const showHint = Boolean(logicHintsOpen[challenge.id]);
-            const selectedVal = logicInputs[challenge.id] || '';
-            return (
-              <article
-                key={challenge.id}
-                className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 transition-colors ${
-                  isSolved
-                    ? 'border-[#10B981]/45 bg-[#10B981]/8 dark:bg-[#10B981]/10'
-                    : 'border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416]'
-                }`}
-              >
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2 text-xs">
-                    <span className="inline-flex items-center gap-1 font-semibold text-[#8B5CF6]">
-                      {challenge.category === 'Puzzle' ? (
-                        <Puzzle className="w-3.5 h-3.5" />
-                      ) : challenge.category === 'Brain Teaser' ? (
-                        <Lightbulb className="w-3.5 h-3.5 text-[#FFB800]" />
-                      ) : (
-                        <Brain className="w-3.5 h-3.5" />
-                      )}
-                      {challenge.category}
-                    </span>
-                    <span className="font-mono-tabular font-bold text-[#FFB800]">
-                      {isSolved ? 'Solved' : `+${challenge.xpReward} Credits`}
-                    </span>
-                  </div>
-
-                  <h3 className="font-display text-base font-bold">{challenge.title}</h3>
-                  <p className="text-xs text-[#030712]/80 dark:text-[#F5F1E8]/80 leading-relaxed">
-                    {challenge.prompt}
-                  </p>
-
-                  {challenge.inputType === 'choice' && challenge.choices ? (
-                    <div className="grid grid-cols-1 gap-1.5 pt-1">
-                      {challenge.choices.map((opt) => (
-                        <button
-                          key={opt}
-                          type="button"
-                          disabled={isSolved}
-                          onClick={() =>
-                            setLogicInputs((prev) => ({ ...prev, [challenge.id]: opt }))
-                          }
-                          className={`text-left px-3 py-2 rounded-lg text-xs border transition-colors ${
-                            selectedVal === opt || (isSolved && opt === challenge.correctAnswer)
-                              ? 'bg-[#102E2A] text-[#F5F1E8] border-[#FFB800] dark:bg-[#FFB800] dark:text-[#030712] font-semibold'
-                              : 'border-[#102E2A]/15 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5'
-                          }`}
-                        >
-                          {opt}
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <input
-                      type="text"
-                      disabled={isSolved}
-                      value={isSolved ? challenge.correctAnswer : selectedVal}
-                      onChange={(e) =>
-                        setLogicInputs((prev) => ({ ...prev, [challenge.id]: e.target.value }))
-                      }
-                      placeholder="Enter your numeric or short answer..."
-                      className="w-full px-3 py-2 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-white dark:bg-[#030712] focus:outline-none focus:ring-1 focus:ring-[#FFB800]"
-                    />
-                  )}
-
-                  {showHint && (
-                    <p className="p-2.5 rounded-lg bg-[#8B5CF6]/10 border border-[#8B5CF6]/25 text-[11px] text-[#030712]/85 dark:text-[#F5F1E8]/85">
-                      Hint: {challenge.hint}
-                    </p>
-                  )}
-
-                  {(fb || isSolved) && (
-                    <p
-                      className={`p-2.5 rounded-lg text-[11px] leading-relaxed flex items-start gap-1.5 ${
-                        isSolved || fb?.ok
-                          ? 'bg-[#10B981]/12 text-[#10B981] border border-[#10B981]/30'
-                          : 'bg-red-500/12 text-red-500 border border-red-500/30'
-                      }`}
-                    >
-                      {(isSolved || fb?.ok) && <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" />}
-                      <span>{fb?.message || challenge.explanation}</span>
-                    </p>
-                  )}
-                </div>
-
-                {!isSolved && (
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#102E2A]/10 dark:border-white/10">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setLogicHintsOpen((prev) => ({
-                          ...prev,
-                          [challenge.id]: !prev[challenge.id],
-                        }))
-                      }
-                      className="inline-flex items-center gap-1 text-xs font-medium text-[#8B5CF6] hover:underline"
-                    >
-                      <HelpCircle className="w-3.5 h-3.5" />
-                      {showHint ? 'Hide Hint' : 'Show Hint'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSubmitLogic(challenge)}
-                      className="px-3.5 py-1.5 rounded-lg bg-[#FFB800] text-[#030712] text-xs font-bold hover:bg-[#e5a600]"
-                    >
-                      Check Answer
-                    </button>
-                  </div>
-                )}
-              </article>
-            );
-          })}
         </div>
       </section>
 
@@ -441,14 +243,14 @@ export const HomePage: React.FC = () => {
             </h2>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#102E2A]/10 dark:bg-white/5 text-xs">
+          <div className="flex flex-wrap items-center gap-2 max-w-full">
+            <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#102E2A]/10 dark:bg-white/5 text-xs overflow-x-auto max-w-full">
               {(['All', 'Easy', 'Hard', 'Extreme'] as const).map((level) => (
                 <button
                   key={level}
                   type="button"
                   onClick={() => setDifficultyFilter(level)}
-                  className={`px-3 py-1.5 rounded-lg font-semibold transition-colors ${
+                  className={`px-3 py-1.5 rounded-lg font-semibold transition-colors whitespace-nowrap shrink-0 ${
                     difficultyFilter === level
                       ? 'bg-[#102E2A] text-[#F5F1E8] dark:bg-[#FFB800] dark:text-[#030712]'
                       : 'text-[#030712]/70 dark:text-[#F5F1E8]/70 hover:text-[#030712] dark:hover:text-[#F5F1E8]'
@@ -520,12 +322,12 @@ export const HomePage: React.FC = () => {
 
       {/* Gameplay Instructions & AI Capabilities */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 grid lg:grid-cols-2 gap-8">
-        <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-6 sm:p-8 space-y-5">
+        <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-4 sm:p-8 space-y-5 min-w-0">
           <div className="flex items-center gap-2 text-[#FFB800] text-xs font-semibold uppercase tracking-wider">
             <Compass className="w-4 h-4" />
             <span>How to Play</span>
           </div>
-          <h2 className="font-display text-2xl font-bold">Four Steps to Cloudspire Champion</h2>
+          <h2 className="font-display text-xl sm:text-2xl font-bold">Four Steps to Cloudspire Champion</h2>
           <ol className="space-y-4 text-sm">
             {[
               {
@@ -553,7 +355,7 @@ export const HomePage: React.FC = () => {
                 <span className="font-mono-tabular text-xs font-bold text-[#FFB800] pt-0.5">
                   {item.step}
                 </span>
-                <div>
+                <div className="min-w-0">
                   <p className="font-semibold">{item.title}</p>
                   <p className="text-xs text-[#030712]/70 dark:text-[#F5F1E8]/70 mt-0.5 leading-relaxed">
                     {item.desc}
@@ -565,13 +367,13 @@ export const HomePage: React.FC = () => {
         </div>
 
         {/* AI Suite + Rewards */}
-        <div className="space-y-6">
-          <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-[#102E2A] text-[#F5F1E8] p-6 sm:p-8 space-y-4">
+        <div className="space-y-6 min-w-0">
+          <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-[#102E2A] text-[#F5F1E8] p-4 sm:p-8 space-y-4">
             <div className="flex items-center gap-2 text-[#FFB800] text-xs font-semibold uppercase tracking-wider">
               <Sparkles className="w-4 h-4" />
               <span>Gemini AI Architecture</span>
             </div>
-            <h2 className="font-display text-2xl font-bold">Real AI Clues, GPS &amp; Photo Verification</h2>
+            <h2 className="font-display text-xl sm:text-2xl font-bold">Real AI Clues, GPS &amp; Photo Verification</h2>
             <div className="grid sm:grid-cols-3 gap-3 pt-2 text-xs">
               <div className="p-3.5 rounded-xl bg-white/8 border border-white/10 space-y-1.5">
                 <Mountain className="w-4 h-4 text-[#FFB800]" />
@@ -592,16 +394,16 @@ export const HomePage: React.FC = () => {
           </div>
 
           {/* Cloudspire Rewards & 6 Badges Summary */}
-          <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-6 space-y-4">
-            <div className="flex items-center justify-between">
+          <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-4 sm:p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-display text-lg font-bold flex items-center gap-2">
-                <Trophy className="w-5 h-5 text-[#FFB800]" />
+                <Trophy className="w-5 h-5 text-[#FFB800] shrink-0" />
                 6 Cloudspire Milestone Rewards
               </h3>
               <button
                 type="button"
                 onClick={() => setActiveView('passport')}
-                className="text-xs font-semibold text-[#10B981] hover:underline"
+                className="text-xs font-semibold text-[#10B981] hover:underline shrink-0"
               >
                 View 6 Badges
               </button>

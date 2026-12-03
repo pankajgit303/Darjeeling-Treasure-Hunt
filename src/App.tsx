@@ -190,7 +190,7 @@ export default function App() {
       <div
         data-theme={theme}
         data-active-view={activeView}
-        className="min-h-screen bg-[#F5F1E8] text-[#030712] dark:bg-[#030712] dark:text-[#F5F1E8] transition-colors"
+        className="min-h-screen overflow-x-clip bg-[#F5F1E8] text-[#030712] dark:bg-[#030712] dark:text-[#F5F1E8] transition-colors"
       >
         {quotaExceeded && (
           <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
@@ -213,7 +213,7 @@ export default function App() {
 
         <Navbar />
 
-        <main className="pb-24">
+        <main className="pb-[calc(5rem+env(safe-area-inset-bottom))] sm:pb-24">
           {activeView === 'home' && <HomePage />}
           {activeView === 'dashboard' && <PlayerDashboard />}
           {activeView === 'quest' && (

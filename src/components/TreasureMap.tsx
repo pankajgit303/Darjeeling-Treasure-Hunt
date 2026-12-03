@@ -1377,9 +1377,9 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
 
   const offlineRidgeMap = (
     /* Interactive Topographic Offline Ridge Map when genuinely offline or map tiles unavailable */
-    <div className="relative w-full h-full bg-gradient-to-br from-[#102E2A] via-[#0B1819] to-[#030712] p-5 flex flex-col justify-between">
+    <div className="relative w-full h-full bg-gradient-to-br from-[#102E2A] via-[#0B1819] to-[#030712] p-3.5 sm:p-5 flex flex-col justify-between gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#F5F1E8]/75">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 min-w-0">
           <span>Topographic Offline Ridge Map · Darjeeling (26.99°N – 27.05°N)</span>
           {fallbackErrorCode && (
             <span className="px-2 py-0.5 rounded bg-amber-500/15 border border-amber-400/30 text-[11px] text-amber-200">
@@ -1412,7 +1412,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
 
       <svg
         viewBox="0 0 800 420"
-        className="w-full h-[330px]"
+        className="w-full h-[220px] sm:h-[330px]"
         role="img"
         aria-label="Interactive Darjeeling checkpoint map"
       >
@@ -1499,14 +1499,14 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
         )}
       </svg>
 
-      <div className="flex items-center justify-between text-xs text-[#F5F1E8]/80">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#F5F1E8]/80">
         <span>Click any unlocked destination pin to check its 100m geofence zone.</span>
         {isSelectedRevealed && (
           <a
             href={googleMapsDirectionsUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[#FFB800] underline font-medium"
+            className="text-[#FFB800] underline font-medium whitespace-nowrap shrink-0"
           >
             Open Directions
           </a>
@@ -1540,7 +1540,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
         onLoadFailed={() => setLeafletFailed(true)}
       />
       {MAPS_API_KEY && (
-        <div className="absolute top-2.5 right-2.5 z-[450] flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#030712]/80 backdrop-blur border border-white/15 text-[11px] text-[#F5F1E8]/90 shadow-md">
+        <div className="absolute top-2.5 right-2.5 z-[450] max-w-[calc(100%-3.5rem)] flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5 px-2.5 py-1 rounded-lg bg-[#030712]/80 backdrop-blur border border-white/15 text-[11px] text-[#F5F1E8]/90 shadow-md text-right">
           <span>
             {fallbackErrorCode
               ? `Live Map (OSM) · Google Maps: ${fallbackErrorCode}`
@@ -1549,7 +1549,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
           <button
             type="button"
             onClick={handleRetryGoogleMaps}
-            className="text-[#FFB800] underline font-semibold"
+            className="text-[#FFB800] underline font-semibold whitespace-nowrap shrink-0"
           >
             Retry Google Maps
           </button>
@@ -1562,10 +1562,10 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
     <div className="rounded-xl border border-[#102E2A]/20 dark:border-white/10 bg-white dark:bg-[#0B1416] overflow-hidden">
       {/* Live Meteorological Conditions Header Strip */}
       {liveConditions && (
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-2 bg-[#102E2A] text-[#F5F1E8] text-xs border-b border-white/10">
-          <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 px-3.5 sm:px-4 py-2 bg-[#102E2A] text-[#F5F1E8] text-xs border-b border-white/10">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
             <span className="inline-flex items-center gap-1.5 font-semibold text-[#FFB800]">
-              <CloudSun className="w-3.5 h-3.5" />
+              <CloudSun className="w-3.5 h-3.5 shrink-0" />
               Live Open-Meteo: {liveConditions.temperatureC}°C · {liveConditions.conditionLabel}
             </span>
             <span className="text-[#F5F1E8]/75 font-mono-tabular">
@@ -1595,14 +1595,14 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
       )}
 
       {/* Map Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-[#102E2A]/15 dark:border-white/10">
-        <div className="flex items-center gap-3">
-          <Compass className="w-5 h-5 text-[#FFB800]" />
-          <div>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-3.5 sm:px-4 py-3 border-b border-[#102E2A]/15 dark:border-white/10">
+        <div className="flex items-start sm:items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+          <Compass className="w-5 h-5 text-[#FFB800] shrink-0 mt-0.5 sm:mt-0" />
+          <div className="min-w-0 flex-1">
             <h3 className="text-sm font-semibold text-[#030712] dark:text-[#F5F1E8]">
               CLOUDSPIRE Expedition Map
             </h3>
-            <p className="text-xs text-[#102E2A]/75 dark:text-[#F5F1E8]/65 font-mono-tabular">
+            <p className="text-xs text-[#102E2A]/75 dark:text-[#F5F1E8]/65 font-mono-tabular break-words">
               {isSelectedRevealed
                 ? `Target: ${displaySelectedName} (${selectedLocation.coords.lat.toFixed(4)}°N, ${selectedLocation.coords.lng.toFixed(4)}°E) · ${
                     liveGpsCoords && directDistance !== null
@@ -1782,9 +1782,9 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
 
       {/* Collapsible Explore Stops & Place Search Drawer */}
       {isSelectedRevealed && !showOfflineSvgMap && explorePanelOpen && (
-        <div className="px-4 py-3 text-xs bg-[#F5F1E8]/70 dark:bg-[#081012] border-b border-[#102E2A]/15 dark:border-white/10 space-y-2.5">
+        <div className="px-3.5 sm:px-4 py-3 text-xs bg-[#F5F1E8]/70 dark:bg-[#081012] border-b border-[#102E2A]/15 dark:border-white/10 space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="relative flex-1 min-w-[220px]">
+            <div className="relative w-full sm:w-auto sm:flex-1 sm:min-w-[220px]">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#030712]/50 dark:text-[#F5F1E8]/50" />
               <input
                 type="text"
@@ -1897,17 +1897,24 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
       )}
 
       {/* Explicit sized Map Viewport (Locked until riddle solved) */}
-      <div ref={mapViewportRef} className="relative w-full h-[440px] lg:h-[520px] bg-[#0B1416]">
+      <div
+        ref={mapViewportRef}
+        className={`relative w-full bg-[#0B1416] ${
+          isSelectedRevealed
+            ? 'h-[320px] sm:h-[440px] lg:h-[520px]'
+            : 'h-[240px] sm:h-[440px] lg:h-[520px]'
+        }`}
+      >
         {!isSelectedRevealed ? (
-          <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-gradient-to-br from-[#102E2A] via-[#0B1819] to-[#030712] text-[#F5F1E8] space-y-4">
-            <div className="w-16 h-16 rounded-2xl bg-[#FFB800]/15 border border-[#FFB800]/45 flex items-center justify-center shadow-lg">
-              <Lock className="w-8 h-8 text-[#FFB800]" />
+          <div className="w-full h-full flex flex-col items-center justify-center p-4 sm:p-6 text-center bg-gradient-to-br from-[#102E2A] via-[#0B1819] to-[#030712] text-[#F5F1E8] space-y-3 sm:space-y-4">
+            <div className="w-12 h-12 sm:w-16 sm:h-16 rounded-2xl bg-[#FFB800]/15 border border-[#FFB800]/45 flex items-center justify-center shadow-lg">
+              <Lock className="w-6 h-6 sm:w-8 sm:h-8 text-[#FFB800]" />
             </div>
-            <div className="space-y-2 max-w-md">
-              <p className="text-xs font-semibold uppercase tracking-widest text-[#FFB800]">
+            <div className="space-y-1.5 sm:space-y-2 max-w-md">
+              <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-widest text-[#FFB800]">
                 Mystery #{selectedLocation.order} · Destination &amp; Map Locked
               </p>
-              <h4 className="font-display text-xl sm:text-2xl font-bold">
+              <h4 className="font-display text-lg sm:text-2xl font-bold">
                 Decode the Clue to Unlock Map &amp; Route
               </h4>
               <p className="text-xs sm:text-sm text-[#F5F1E8]/75 leading-relaxed">
@@ -2058,8 +2065,8 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
       )}
 
       {/* Bottom Route Telemetry Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-[#F5F1E8]/60 dark:bg-[#081012] border-t border-[#102E2A]/15 dark:border-white/10 text-xs">
-        <div className="flex flex-wrap items-center gap-4 text-[#030712]/80 dark:text-[#F5F1E8]/80 font-mono-tabular">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-4 py-2.5 sm:py-3 bg-[#F5F1E8]/60 dark:bg-[#081012] border-t border-[#102E2A]/15 dark:border-white/10 text-xs">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#030712]/80 dark:text-[#F5F1E8]/80 font-mono-tabular">
           <span>
             {isSelectedRevealed
               ? `Coords: ${selectedLocation.coords.lat.toFixed(4)}° N, ${selectedLocation.coords.lng.toFixed(4)}° E`

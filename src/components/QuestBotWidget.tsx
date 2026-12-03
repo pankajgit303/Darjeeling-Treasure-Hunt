@@ -139,7 +139,7 @@ export const QuestBotWidget: React.FC = () => {
     <>
       {questBotOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 backdrop-blur-sm p-2.5 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-label="CLOUDSPIRE – DARJEELING AI Assistant"
@@ -147,7 +147,7 @@ export const QuestBotWidget: React.FC = () => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-lg rounded-2xl border border-[#FFB800]/45 bg-[#F5F1E8] dark:bg-[#0B1416] shadow-2xl overflow-hidden flex flex-col max-h-[82vh] transition-all duration-200"
+            className="w-full max-w-lg rounded-2xl border border-[#FFB800]/45 bg-[#F5F1E8] dark:bg-[#0B1416] shadow-2xl overflow-hidden flex flex-col max-h-[86dvh] transition-all duration-200"
           >
             <div className="px-4 py-3.5 bg-[#102E2A] text-[#F5F1E8] flex items-center justify-between gap-2 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -196,7 +196,7 @@ export const QuestBotWidget: React.FC = () => {
 
             <div
               ref={scrollContainerRef}
-              className="p-4 flex-1 min-h-[260px] max-h-[420px] overflow-y-auto space-y-3 text-xs sm:text-sm"
+              className="p-3.5 sm:p-4 flex-1 min-h-[180px] sm:min-h-[260px] max-h-[50dvh] sm:max-h-[420px] overflow-y-auto space-y-3 text-xs sm:text-sm"
             >
               {messages.map((m, idx) => (
                 <div
@@ -275,13 +275,13 @@ export const QuestBotWidget: React.FC = () => {
       )}
 
       {!questBotOpen && (
-        <div className="fixed bottom-20 right-4 sm:right-6 z-40">
+        <div className="fixed bottom-[4.5rem] sm:bottom-20 right-3 sm:right-6 z-40">
           <button
             type="button"
             onClick={() => setQuestBotOpen(true)}
             aria-label="Open Cloudspire AI Bot"
             title="Open CLOUDSPIRE AI Guide"
-            className="w-14 h-14 rounded-full bg-white shadow-2xl ring-2 ring-[#FFB800]/75 hover:ring-[#FFB800] flex items-center justify-center hover:scale-105 transition-all overflow-hidden"
+            className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-white shadow-2xl ring-2 ring-[#FFB800]/75 hover:ring-[#FFB800] flex items-center justify-center hover:scale-105 transition-all overflow-hidden"
           >
             <AssistantLogo className="w-full h-full" />
           </button>

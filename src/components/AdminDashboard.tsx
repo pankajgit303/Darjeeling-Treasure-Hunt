@@ -730,19 +730,19 @@ export const AdminDashboard: React.FC = () => {
   const customLocationsCount = locations.filter((l) => !defaultLocationIds.has(l.id)).length;
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+    <div className="max-w-7xl mx-auto px-3.5 sm:px-6 py-5 sm:py-8 space-y-5 sm:space-y-6">
       {/* Header + Tabs */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+        <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-widest text-[#8B5CF6]">
             Expedition Operations
           </p>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold mt-1">
+          <h1 className="font-display text-xl sm:text-3xl font-bold mt-1">
             Admin Command Console
           </h1>
         </div>
 
-        <div className="flex flex-wrap gap-2">
+        <div className="flex items-center gap-2 overflow-x-auto max-w-full pb-1 sm:pb-0 sm:flex-wrap">
           {(
             [
               { id: 'locations', label: 'Mysteries & Locations', icon: MapPin },
@@ -774,47 +774,47 @@ export const AdminDashboard: React.FC = () => {
       </div>
 
       {/* Admin KPI Summary Row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-4 flex items-center justify-between gap-3">
-          <div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <div className="min-w-0 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-3.5 sm:p-4 flex items-center justify-between gap-2.5 sm:gap-3">
+          <div className="min-w-0">
             <p className="text-xs text-[#030712]/65 dark:text-[#F5F1E8]/65">Mysteries Active</p>
-            <p className="font-display text-2xl font-bold font-mono-tabular mt-0.5">
+            <p className="font-display text-xl sm:text-2xl font-bold font-mono-tabular mt-0.5">
               {locations.length}
-              <span className="text-xs font-normal text-[#FFB800] ml-2">
+              <span className="block sm:inline text-xs font-normal text-[#FFB800] sm:ml-2">
                 {totalBaseXpPool} Credits pool
               </span>
             </p>
           </div>
           <MapPin className="w-5 h-5 text-[#FFB800] shrink-0" />
         </div>
-        <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-4 flex items-center justify-between gap-3">
-          <div>
+        <div className="min-w-0 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-3.5 sm:p-4 flex items-center justify-between gap-2.5 sm:gap-3">
+          <div className="min-w-0">
             <p className="text-xs text-[#030712]/65 dark:text-[#F5F1E8]/65">Live Events</p>
-            <p className="font-display text-2xl font-bold font-mono-tabular text-[#10B981] mt-0.5">
+            <p className="font-display text-xl sm:text-2xl font-bold font-mono-tabular text-[#10B981] mt-0.5">
               {events.filter((e) => e.active).length}
-              <span className="text-xs font-normal text-[#030712]/55 dark:text-[#F5F1E8]/55 ml-2">
+              <span className="block sm:inline text-xs font-normal text-[#030712]/55 dark:text-[#F5F1E8]/55 sm:ml-2">
                 of {events.length}
               </span>
             </p>
           </div>
           <Calendar className="w-5 h-5 text-[#10B981] shrink-0" />
         </div>
-        <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-4 flex items-center justify-between gap-3">
-          <div>
+        <div className="min-w-0 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-3.5 sm:p-4 flex items-center justify-between gap-2.5 sm:gap-3">
+          <div className="min-w-0">
             <p className="text-xs text-[#030712]/65 dark:text-[#F5F1E8]/65">Ranked Explorers</p>
-            <p className="font-display text-2xl font-bold font-mono-tabular mt-0.5">{leaderboard.length}</p>
+            <p className="font-display text-xl sm:text-2xl font-bold font-mono-tabular mt-0.5">{leaderboard.length}</p>
           </div>
           <Users className="w-5 h-5 text-[#8B5CF6] shrink-0" />
         </div>
         <button
           type="button"
           onClick={() => setTab('security')}
-          className="text-left rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-4 flex items-center justify-between gap-3 hover:border-[#FFB800]/50 transition-colors"
+          className="min-w-0 text-left rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-3.5 sm:p-4 flex items-center justify-between gap-2.5 sm:gap-3 hover:border-[#FFB800]/50 transition-colors"
         >
-          <div>
+          <div className="min-w-0">
             <p className="text-xs text-[#030712]/65 dark:text-[#F5F1E8]/65">Integrity Flags</p>
             <p
-              className={`font-display text-2xl font-bold font-mono-tabular mt-0.5 ${
+              className={`font-display text-xl sm:text-2xl font-bold font-mono-tabular mt-0.5 ${
                 flaggedCount > 0 ? 'text-red-500' : 'text-[#10B981]'
               }`}
             >
@@ -830,7 +830,7 @@ export const AdminDashboard: React.FC = () => {
         <div className="grid lg:grid-cols-12 gap-6 items-start">
           <form
             onSubmit={handleSaveMysteryLocation}
-            className="lg:col-span-5 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-5 space-y-4"
+            className="lg:col-span-5 min-w-0 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-4 sm:p-5 space-y-4"
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-base font-bold flex items-center gap-2">
@@ -856,7 +856,7 @@ export const AdminDashboard: React.FC = () => {
             )}
 
             {/* Auto-Generated Passport Stamp & QR Token Preview */}
-            <div className="rounded-xl border border-[#FFB800]/35 bg-[#102E2A] text-[#F5F1E8] p-3.5 flex items-center justify-between gap-3">
+            <div className="rounded-xl border border-[#FFB800]/35 bg-[#102E2A] text-[#F5F1E8] p-3.5 flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
               <div className="min-w-0 flex-1 space-y-2">
                 <div>
                   <div className="flex items-center justify-between gap-2">
@@ -930,7 +930,7 @@ export const AdminDashboard: React.FC = () => {
               </div>
 
               {builderQrPreview && (
-                <div className="shrink-0 text-center space-y-1">
+                <div className="shrink-0 self-center sm:self-auto text-center space-y-1">
                   <img
                     src={builderQrPreview}
                     alt="Live auto-generated checkpoint QR preview"
@@ -958,33 +958,34 @@ export const AdminDashboard: React.FC = () => {
                 className="w-full px-3 py-2 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent"
               />
 
-              <div className="grid grid-cols-5 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                 <input
                   type="text"
                   value={locForm.lat}
                   onChange={(e) => setLocForm({ ...locForm, lat: e.target.value })}
                   placeholder="Lat"
-                  className="col-span-2 px-3 py-2 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent font-mono-tabular"
+                  className="col-span-1 sm:col-span-2 px-3 py-2 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent font-mono-tabular"
                 />
                 <input
                   type="text"
                   value={locForm.lng}
                   onChange={(e) => setLocForm({ ...locForm, lng: e.target.value })}
                   placeholder="Lng"
-                  className="col-span-2 px-3 py-2 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent font-mono-tabular"
+                  className="col-span-1 sm:col-span-2 px-3 py-2 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent font-mono-tabular"
                 />
                 <button
                   type="button"
                   onClick={handleUseBrowserGps}
                   title="Fill with current GPS location"
                   aria-label="Use current GPS coordinates"
-                  className="px-2 py-2 rounded-lg border border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center text-[#10B981]"
+                  className="col-span-2 sm:col-span-1 px-2 py-2 rounded-lg border border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/10 flex items-center justify-center gap-1.5 text-xs font-semibold text-[#10B981]"
                 >
                   <LocateFixed className="w-4 h-4" />
+                  <span className="sm:hidden">Use GPS</span>
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input
                   type="number"
                   value={locForm.elevationMeters}
@@ -1008,7 +1009,7 @@ export const AdminDashboard: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <select
                   value={locForm.difficulty}
                   onChange={(e) =>
@@ -1053,7 +1054,7 @@ export const AdminDashboard: React.FC = () => {
 
             {/* Mystery Riddles & AI Auto-Draft */}
             <div className="pt-2 border-t border-[#102E2A]/10 dark:border-white/10 space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-xs font-bold text-[#8B5CF6]">Mystery Clues & Heritage Lore</p>
                 <button
                   type="button"
@@ -1096,27 +1097,27 @@ export const AdminDashboard: React.FC = () => {
                 />
               </div>
 
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                 <input
                   type="text"
                   value={locForm.hint1}
                   onChange={(e) => setLocForm({ ...locForm, hint1: e.target.value })}
                   placeholder="Hint 1"
-                  className="px-2.5 py-1.5 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent"
+                  className="px-2.5 py-2 sm:py-1.5 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent"
                 />
                 <input
                   type="text"
                   value={locForm.hint2}
                   onChange={(e) => setLocForm({ ...locForm, hint2: e.target.value })}
                   placeholder="Hint 2"
-                  className="px-2.5 py-1.5 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent"
+                  className="px-2.5 py-2 sm:py-1.5 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent"
                 />
                 <input
                   type="text"
                   value={locForm.hint3}
                   onChange={(e) => setLocForm({ ...locForm, hint3: e.target.value })}
                   placeholder="Hint 3"
-                  className="px-2.5 py-1.5 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent"
+                  className="px-2.5 py-2 sm:py-1.5 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent"
                 />
               </div>
 
@@ -1147,7 +1148,7 @@ export const AdminDashboard: React.FC = () => {
           </form>
 
           {/* Configured Mystery Checkpoints Directory */}
-          <div className="lg:col-span-7 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-5 space-y-4">
+          <div className="lg:col-span-7 min-w-0 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <h2 className="font-display text-base font-bold">
@@ -1405,7 +1406,7 @@ export const AdminDashboard: React.FC = () => {
           {/* Auto-Issue Walk-in / Event Explorer Passport */}
           <form
             onSubmit={(e) => void handleIssueWalkInPassport(e)}
-            className="lg:col-span-5 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-5 space-y-4"
+            className="lg:col-span-5 min-w-0 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-4 sm:p-5 space-y-4"
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="font-display text-base font-bold flex items-center gap-2">
@@ -1422,8 +1423,8 @@ export const AdminDashboard: React.FC = () => {
               </button>
             </div>
 
-            <div className="rounded-xl bg-[#102E2A] text-[#F5F1E8] p-4 flex items-center justify-between gap-4 border border-[#FFB800]/40">
-              <div className="space-y-1 min-w-0">
+            <div className="rounded-xl bg-[#102E2A] text-[#F5F1E8] p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 sm:gap-4 border border-[#FFB800]/40">
+              <div className="space-y-1 min-w-0 w-full sm:w-auto">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-[#FFB800]">
                   Auto Passport Credential
                 </p>
@@ -1439,7 +1440,7 @@ export const AdminDashboard: React.FC = () => {
                 <img
                   src={passportQrUrl}
                   alt="Auto-generated explorer passport QR pass"
-                  className="w-20 h-20 rounded-lg bg-white p-1 shrink-0"
+                  className="w-20 h-20 rounded-lg bg-white p-1 shrink-0 self-center sm:self-auto"
                 />
               )}
             </div>
@@ -1452,7 +1453,7 @@ export const AdminDashboard: React.FC = () => {
               className="w-full px-3 py-2 rounded-lg text-xs border border-[#102E2A]/20 dark:border-white/15 bg-transparent"
             />
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               <select
                 value={passportMode}
                 onChange={(e) => setPassportMode(e.target.value as AdventureMode)}
@@ -1547,7 +1548,7 @@ export const AdminDashboard: React.FC = () => {
           </form>
 
           {/* Explorer Passports & Digital Badges Directory */}
-          <div className="lg:col-span-7 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-5 space-y-4">
+          <div className="lg:col-span-7 min-w-0 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-4 sm:p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="font-display text-base font-bold">
@@ -1644,7 +1645,7 @@ export const AdminDashboard: React.FC = () => {
 
       {/* TAB 4: AI Riddle Authoring Studio */}
       {tab === 'riddles' && (
-        <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-6 space-y-4">
+        <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-4 sm:p-6 space-y-4">
           <div>
             <h2 className="font-display text-lg font-bold">AI Riddle Authoring Studio</h2>
             <p className="text-xs text-[#030712]/70 dark:text-[#F5F1E8]/70">
@@ -1742,7 +1743,7 @@ export const AdminDashboard: React.FC = () => {
       {/* TAB 5: Events & Rankings */}
       {tab === 'events' && (
         <div className="grid lg:grid-cols-2 gap-6">
-          <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-6 space-y-4">
+          <div className="min-w-0 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-4 sm:p-6 space-y-4">
             <h2 className="font-display text-lg font-bold">Live Trail Events</h2>
             <form
               onSubmit={(e) => {
@@ -1805,9 +1806,9 @@ export const AdminDashboard: React.FC = () => {
               {events.map((evt) => (
                 <div
                   key={evt.id}
-                  className="p-3.5 rounded-xl border border-[#102E2A]/10 dark:border-white/10 flex items-center justify-between gap-3"
+                  className="p-3.5 rounded-xl border border-[#102E2A]/10 dark:border-white/10 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3"
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="font-semibold text-sm truncate">{evt.title}</p>
                     <p className="text-[#030712]/65 dark:text-[#F5F1E8]/65">
                       {evt.venue} · {evt.timeWindow} · +{evt.bonusXp} Credits
@@ -1839,7 +1840,7 @@ export const AdminDashboard: React.FC = () => {
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-6 space-y-4">
+          <div className="min-w-0 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-4 sm:p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="font-display text-lg font-bold">Top Active Explorers ({leaderboard.length})</h2>
               <button
@@ -1877,9 +1878,9 @@ export const AdminDashboard: React.FC = () => {
 
       {/* TAB 6: Anti-Cheat & Suspicious Submission Monitor */}
       {tab === 'security' && (
-        <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-6 space-y-4">
+        <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-4 sm:p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <h2 className="font-display text-lg font-bold">GPS Velocity & Submission Integrity Monitor</h2>
+            <h2 className="font-display text-base sm:text-lg font-bold">GPS Velocity & Submission Integrity Monitor</h2>
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1 p-1 rounded-lg bg-[#102E2A]/10 dark:bg-white/5 text-xs">
                 {(['all', 'flagged', 'cleared'] as const).map((statusKey) => (

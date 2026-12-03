@@ -117,14 +117,14 @@ export const Navbar: React.FC = () => {
   return (
     <>
       <header className="sticky top-0 z-40 border-b border-[#102E2A]/15 dark:border-white/10 bg-[#F5F1E8]/92 dark:bg-[#030712]/92 backdrop-blur-md">
-        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-4">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-2 sm:gap-4">
           {/* Left: Brand Logo & CLOUDSPIRE – DARJEELING */}
           <button
             type="button"
             onClick={() => handleNav('home')}
-            className="flex items-center gap-2.5 text-left whitespace-nowrap shrink-0 focus:outline-none min-w-0"
+            className="flex items-center gap-2 sm:gap-2.5 text-left focus:outline-none min-w-0 flex-1"
           >
-            <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#0F2B25] border border-[#FFB800]/70 ring-1 ring-[#FFB800]/25 flex items-center justify-center shadow-md shrink-0 overflow-hidden">
+            <span className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[#0F2B25] border border-[#FFB800]/70 ring-1 ring-[#FFB800]/25 flex items-center justify-center shadow-md shrink-0 overflow-hidden">
               <img
                 src={darjeelingQuestLogo}
                 alt="CLOUDSPIRE – DARJEELING logo"
@@ -134,12 +134,13 @@ export const Navbar: React.FC = () => {
               />
             </span>
             <span className="font-display font-bold text-sm sm:text-base lg:text-lg tracking-tight text-[#030712] dark:text-[#F5F1E8] truncate">
-              CLOUDSPIRE – DARJEELING
+              <span className="sm:hidden">CLOUDSPIRE</span>
+              <span className="hidden sm:inline">CLOUDSPIRE – DARJEELING</span>
             </span>
           </button>
 
           {/* Right Top Bar Controls: Coin Credits, Settings, Dark/Light Mode, Profile Picture (or Sign In) */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             <div className="hidden md:block">
               <PWAInstallButton />
             </div>
@@ -150,9 +151,9 @@ export const Navbar: React.FC = () => {
               onClick={() => handleNav(player ? 'dashboard' : 'leaderboard')}
               title="Total Expedition Credits"
               aria-label={`Total credits: ${totalCredits}`}
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg border border-[#FFB800]/45 bg-[#FFB800]/12 text-[#b47b00] dark:text-[#FFB800] text-xs font-mono-tabular font-bold hover:bg-[#FFB800]/20 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 min-h-[36px] sm:min-h-0 py-1.5 rounded-lg border border-[#FFB800]/45 bg-[#FFB800]/12 text-[#b47b00] dark:text-[#FFB800] text-xs font-mono-tabular font-bold hover:bg-[#FFB800]/20 transition-colors whitespace-nowrap shrink-0"
             >
-              <Coins className="w-4 h-4 text-[#FFB800]" />
+              <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FFB800]" />
               <span>{totalCredits}</span>
             </button>
 
@@ -162,7 +163,7 @@ export const Navbar: React.FC = () => {
               onClick={toggleTheme}
               title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
               aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="p-2 rounded-lg border border-[#102E2A]/15 dark:border-white/15 text-[#030712]/80 dark:text-[#F5F1E8]/80 hover:bg-[#102E2A]/10 dark:hover:bg-white/10 transition-colors"
+              className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg border border-[#102E2A]/15 dark:border-white/15 text-[#030712]/80 dark:text-[#F5F1E8]/80 hover:bg-[#102E2A]/10 dark:hover:bg-white/10 transition-colors"
             >
               {theme === 'dark' ? <Sun className="w-4 h-4 text-[#FFB800]" /> : <Moon className="w-4 h-4" />}
             </button>
@@ -173,7 +174,7 @@ export const Navbar: React.FC = () => {
               onClick={() => setSettingsModalOpen(true)}
               title="Settings"
               aria-label="Open expedition settings"
-              className="p-2 rounded-lg border border-[#102E2A]/15 dark:border-white/15 text-[#030712]/80 dark:text-[#F5F1E8]/80 hover:bg-[#102E2A]/10 dark:hover:bg-white/10 transition-colors"
+              className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg border border-[#102E2A]/15 dark:border-white/15 text-[#030712]/80 dark:text-[#F5F1E8]/80 hover:bg-[#102E2A]/10 dark:hover:bg-white/10 transition-colors"
             >
               <Settings className="w-4 h-4" />
             </button>
@@ -185,7 +186,7 @@ export const Navbar: React.FC = () => {
                 onClick={handleProfileClick}
                 title={`${player.username} — Open Profile`}
                 aria-label="Open explorer profile"
-                className="inline-flex items-center gap-2 pl-1 pr-2.5 py-1 rounded-full border border-[#FFB800]/50 bg-[#102E2A] text-[#F5F1E8] hover:opacity-95 transition-opacity shrink-0"
+                className="inline-flex items-center gap-2 pl-1 pr-1 sm:pr-2.5 py-1 rounded-full border border-[#FFB800]/50 bg-[#102E2A] text-[#F5F1E8] hover:opacity-95 transition-opacity shrink-0"
               >
                 <span className="w-7 h-7 rounded-full bg-[#030712] text-[#FFB800] border border-[#FFB800]/60 overflow-hidden flex items-center justify-center text-[11px] font-bold shrink-0">
                   {player.avatarUrl ? (
@@ -209,7 +210,7 @@ export const Navbar: React.FC = () => {
                   onClick={handleProfileClick}
                   title="Explorer Profile"
                   aria-label="Sign in to view profile"
-                  className="w-8 h-8 rounded-full border border-[#102E2A]/20 dark:border-white/20 bg-white/70 dark:bg-white/10 flex items-center justify-center hover:border-[#FFB800]"
+                  className="hidden sm:flex w-8 h-8 rounded-full border border-[#102E2A]/20 dark:border-white/20 bg-white/70 dark:bg-white/10 items-center justify-center hover:border-[#FFB800]"
                 >
                   <User className="w-4 h-4 text-[#030712]/80 dark:text-[#F5F1E8]/80" />
                 </button>
@@ -218,7 +219,7 @@ export const Navbar: React.FC = () => {
                   onClick={() => setSignInMenuOpen((o) => !o)}
                   aria-expanded={signInMenuOpen}
                   aria-haspopup="menu"
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#FFB800] text-[#030712] text-xs font-bold hover:bg-[#e5a600] transition-colors whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-1 px-2.5 sm:px-3 min-h-[36px] sm:min-h-0 py-1.5 rounded-lg bg-[#FFB800] text-[#030712] text-xs font-bold hover:bg-[#e5a600] transition-colors whitespace-nowrap shrink-0"
                 >
                   <span>Sign In</span>
                   <ChevronDown
@@ -282,9 +283,9 @@ export const Navbar: React.FC = () => {
       {/* Fixed Bottom Navigation: 5 Functional Sections */}
       <nav
         aria-label="Bottom Navigation"
-        className="fixed bottom-0 inset-x-0 z-40 border-t border-[#102E2A]/15 dark:border-white/10 bg-[#F5F1E8]/95 dark:bg-[#030712]/95 backdrop-blur-md"
+        className="fixed bottom-0 inset-x-0 z-40 border-t border-[#102E2A]/15 dark:border-white/10 bg-[#F5F1E8]/95 dark:bg-[#030712]/95 backdrop-blur-md pb-[env(safe-area-inset-bottom)]"
       >
-        <div className="max-w-3xl mx-auto px-2 h-16 grid grid-cols-5 gap-1 items-center">
+        <div className="max-w-3xl mx-auto px-1.5 sm:px-2 h-14 sm:h-16 grid grid-cols-5 gap-1 items-center">
           {BOTTOM_NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeView === item.id;
@@ -294,14 +295,14 @@ export const Navbar: React.FC = () => {
                 type="button"
                 onClick={() => handleNav(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`flex flex-col items-center justify-center gap-1 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold transition-colors ${
+                className={`flex flex-col items-center justify-center gap-0.5 sm:gap-1 min-h-[44px] py-1 rounded-xl text-[10px] sm:text-xs font-semibold transition-colors ${
                   active
                     ? 'bg-[#102E2A] text-[#FFB800] dark:bg-[#FFB800] dark:text-[#030712]'
                     : 'text-[#030712]/70 dark:text-[#F5F1E8]/70 hover:bg-[#102E2A]/10 dark:hover:bg-white/10'
                 }`}
               >
                 <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
-                <span className="truncate max-w-full">{item.label}</span>
+                <span className="truncate max-w-full px-0.5">{item.label}</span>
               </button>
             );
           })}
@@ -311,7 +312,7 @@ export const Navbar: React.FC = () => {
       {/* Centered Settings Modal */}
       {settingsModalOpen && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-3 sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="settings-modal-title"
@@ -319,7 +320,7 @@ export const Navbar: React.FC = () => {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-[#FFB800]/35 bg-[#F5F1E8] dark:bg-[#0B1416] p-6 shadow-2xl space-y-5"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-[#FFB800]/35 bg-[#F5F1E8] dark:bg-[#0B1416] p-4 sm:p-6 shadow-2xl space-y-4 sm:space-y-5"
           >
             <div className="flex items-center justify-between pb-3 border-b border-[#102E2A]/15 dark:border-white/10">
               <div className="flex items-center gap-2">

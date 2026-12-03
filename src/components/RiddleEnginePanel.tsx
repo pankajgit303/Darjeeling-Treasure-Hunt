@@ -270,13 +270,13 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
   };
 
   return (
-    <div className="rounded-xl border border-[#102E2A]/20 dark:border-white/10 bg-white dark:bg-[#0B1416] p-5 flex flex-col gap-4">
+    <div className="rounded-xl border border-[#102E2A]/20 dark:border-white/10 bg-white dark:bg-[#0B1416] p-4 sm:p-5 flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+        <div className="min-w-0">
           <p className="text-xs font-medium text-[#FFB800]">
             Mystery #{selectedLocation.order} · {selectedLocation.difficulty} · {selectedLocation.elevationMeters} m
           </p>
-          <h3 className="text-lg font-bold text-[#030712] dark:text-[#F5F1E8]">
+          <h3 className="text-base sm:text-lg font-bold text-[#030712] dark:text-[#F5F1E8]">
             {isUnlocked
               ? `${selectedLocation.name} (Verified)`
               : isRiddleSolved
@@ -323,7 +323,7 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
       </div>
 
       {/* Difficulty Tabs: Easy | Hard | Extreme */}
-      <div className="flex items-center gap-1 p-1 rounded-lg bg-[#102E2A]/10 dark:bg-white/5 w-fit">
+      <div className="flex items-center gap-1 p-1 rounded-lg bg-[#102E2A]/10 dark:bg-white/5 w-full sm:w-fit">
         {(['Easy', 'Hard', 'Extreme'] as DifficultyLevel[]).map((diff) => (
           <button
             key={diff}
@@ -335,7 +335,7 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
                 currentLanguage
               )
             }
-            className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+            className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-md text-xs font-medium transition-colors whitespace-nowrap ${
               currentDifficulty === diff
                 ? 'bg-[#102E2A] text-[#F5F1E8] dark:bg-[#FFB800] dark:text-[#030712]'
                 : 'text-[#030712]/70 dark:text-[#F5F1E8]/70 hover:text-[#030712] dark:hover:text-[#F5F1E8]'
@@ -347,13 +347,13 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
       </div>
 
       {/* Riddle Display */}
-      <blockquote className="p-4 rounded-xl bg-[#F5F1E8] dark:bg-[#102E2A]/50 border border-[#102E2A]/15 dark:border-[#FFB800]/25 font-serif italic text-base sm:text-lg leading-relaxed text-[#030712] dark:text-[#F5F1E8]">
+      <blockquote className="p-3.5 sm:p-4 rounded-xl bg-[#F5F1E8] dark:bg-[#102E2A]/50 border border-[#102E2A]/15 dark:border-[#FFB800]/25 font-serif italic text-sm sm:text-lg leading-relaxed text-[#030712] dark:text-[#F5F1E8]">
         “{activeRiddle?.prompt || selectedLocation.defaultRiddles[currentDifficulty]}”
       </blockquote>
 
       {/* Progressive Hints */}
       <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             onClick={handleRevealNextHint}
@@ -457,35 +457,39 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
           onSubmit={handleVerifyQr}
           className="flex flex-wrap sm:flex-nowrap items-center gap-2 pt-2 border-t border-[#102E2A]/10 dark:border-white/10"
         >
-          <KeyRound className="w-4 h-4 text-[#FFB800] shrink-0" />
-          <label htmlFor="qr-token-input" className="sr-only">
-            QR Checkpoint Token
-          </label>
-          <input
-            id="qr-token-input"
-            type="text"
-            value={qrInput}
-            onChange={(e) => setQrInput(e.target.value)}
-            placeholder="Optional on-site QR token"
-            className="flex-1 min-w-[140px] px-3 py-1.5 rounded-lg border border-[#102E2A]/20 dark:border-white/10 bg-transparent text-xs font-mono-tabular focus:outline-none focus:ring-1 focus:ring-[#FFB800]"
-          />
-          {onOpenQrScanner && (
+          <div className="flex items-center gap-2 w-full sm:w-auto sm:flex-1 min-w-0">
+            <KeyRound className="w-4 h-4 text-[#FFB800] shrink-0" />
+            <label htmlFor="qr-token-input" className="sr-only">
+              QR Checkpoint Token
+            </label>
+            <input
+              id="qr-token-input"
+              type="text"
+              value={qrInput}
+              onChange={(e) => setQrInput(e.target.value)}
+              placeholder="Optional on-site QR token"
+              className="flex-1 min-w-0 px-3 py-2 sm:py-1.5 rounded-lg border border-[#102E2A]/20 dark:border-white/10 bg-transparent text-xs font-mono-tabular focus:outline-none focus:ring-1 focus:ring-[#FFB800]"
+            />
+          </div>
+          <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+            {onOpenQrScanner && (
+              <button
+                type="button"
+                onClick={onOpenQrScanner}
+                className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-1 px-2.5 py-2 sm:py-1.5 rounded-lg text-xs font-medium border border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/10 whitespace-nowrap shrink-0"
+              >
+                <QrCode className="w-3.5 h-3.5 text-[#10B981]" />
+                Scan QR
+              </button>
+            )}
             <button
-              type="button"
-              onClick={onOpenQrScanner}
-              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/10 whitespace-nowrap shrink-0"
+              type="submit"
+              disabled={verifying}
+              className="flex-1 sm:flex-initial px-3 py-2 sm:py-1.5 rounded-lg text-xs font-medium border border-[#FFB800]/50 text-[#102E2A] dark:text-[#FFB800] hover:bg-[#FFB800]/10 transition-colors whitespace-nowrap shrink-0"
             >
-              <QrCode className="w-3.5 h-3.5 text-[#10B981]" />
-              Scan QR
+              Verify QR
             </button>
-          )}
-          <button
-            type="submit"
-            disabled={verifying}
-            className="px-3 py-1.5 rounded-lg text-xs font-medium border border-[#FFB800]/50 text-[#102E2A] dark:text-[#FFB800] hover:bg-[#FFB800]/10 transition-colors whitespace-nowrap shrink-0"
-          >
-            Verify QR
-          </button>
+          </div>
         </form>
       )}
 

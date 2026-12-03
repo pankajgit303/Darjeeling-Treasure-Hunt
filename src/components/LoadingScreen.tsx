@@ -90,16 +90,16 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
       </div>
 
       {/* Top Strip */}
-      <header className="relative z-10 flex items-center justify-between px-6 py-5 sm:px-10">
-        <div className="flex items-center gap-2.5 text-sm font-semibold tracking-wide text-[#F5F1E8]/85">
-          <Compass className="w-5 h-5 text-[#FFB800] animate-spin" style={{ animationDuration: '9s' }} />
-          <span>CLOUDSPIRE · DARJEELING MYSTERY EXPEDITION</span>
+      <header className="relative z-10 flex items-center justify-between gap-2 px-4 py-4 sm:px-10 sm:py-5">
+        <div className="flex items-center gap-2 min-w-0 text-xs sm:text-sm font-semibold tracking-wide text-[#F5F1E8]/85">
+          <Compass className="w-4 h-4 sm:w-5 sm:h-5 text-[#FFB800] animate-spin shrink-0" style={{ animationDuration: '9s' }} />
+          <span className="truncate">CLOUDSPIRE · DARJEELING EXPEDITION</span>
         </div>
 
         <button
           type="button"
           onClick={onComplete}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border border-white/20 text-xs font-semibold text-[#F5F1E8] hover:bg-white/10 transition-colors"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/20 text-xs font-semibold text-[#F5F1E8] hover:bg-white/10 transition-colors whitespace-nowrap shrink-0"
         >
           <SkipForward className="w-3.5 h-3.5 text-[#FFB800]" />
           Skip Intro
@@ -107,20 +107,20 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
       </header>
 
       {/* Center Brand & Animated Toy Train */}
-      <div className="relative z-10 flex flex-col items-center justify-center px-6 text-center">
-        <div className="w-16 h-16 rounded-2xl bg-[#102E2A] border border-[#FFB800]/50 flex items-center justify-center shadow-2xl mb-6">
-          <Compass className="w-9 h-9 text-[#FFB800]" />
+      <div className="relative z-10 flex flex-col items-center justify-center px-4 sm:px-6 text-center">
+        <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-2xl bg-[#102E2A] border border-[#FFB800]/50 flex items-center justify-center shadow-2xl mb-4 sm:mb-6">
+          <Compass className="w-8 h-8 sm:w-9 sm:h-9 text-[#FFB800]" />
         </div>
 
-        <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-[#F5F1E8]">
+        <h1 className="font-display text-2xl sm:text-5xl font-bold tracking-tight text-[#F5F1E8]">
           CLOUDSPIRE – DARJEELING
         </h1>
-        <p className="mt-2 font-adventure text-sm sm:text-base tracking-[0.22em] uppercase text-[#FFB800]">
+        <p className="mt-2 font-adventure text-xs sm:text-base tracking-[0.18em] sm:tracking-[0.22em] uppercase text-[#FFB800]">
           Discover · Decode · Explore
         </p>
 
         {/* Animated Toy Train Moving Along Narrow-Gauge Track */}
-        <div className="relative w-full max-w-xl mt-10 h-14 overflow-hidden border-b border-[#FFB800]/40">
+        <div className="relative w-full max-w-xl mt-8 sm:mt-10 h-14 overflow-hidden border-b border-[#FFB800]/40">
           <motion.div
             initial={{ x: '-10%' }}
             animate={{ x: `${Math.min(82, progress * 0.82)}%` }}
@@ -138,10 +138,10 @@ export const LoadingScreen: React.FC<LoadingScreenProps> = ({ onComplete }) => {
       </div>
 
       {/* Bottom Progress Bar */}
-      <div className="relative z-10 w-full max-w-xl mx-auto px-6 pb-10">
-        <div className="flex items-center justify-between text-xs font-mono-tabular text-[#F5F1E8]/80 mb-2">
-          <span>Preparing 20 Heritage Trails &amp; AI Mysteries</span>
-          <span className="text-[#FFB800] font-semibold">{progress}%</span>
+      <div className="relative z-10 w-full max-w-xl mx-auto px-4 sm:px-6 pb-8 sm:pb-10">
+        <div className="flex items-center justify-between gap-2 text-xs font-mono-tabular text-[#F5F1E8]/80 mb-2">
+          <span className="truncate">Preparing 20 Heritage Trails &amp; AI Mysteries</span>
+          <span className="text-[#FFB800] font-semibold shrink-0">{progress}%</span>
         </div>
         <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
           <div

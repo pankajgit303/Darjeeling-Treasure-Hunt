@@ -166,14 +166,14 @@ export const DigitalBadgeModal: React.FC<DigitalBadgeModalProps> = ({ badge, onC
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="badge-modal-title"
       onClick={onClose}
     >
       <div
-        className="relative w-full max-w-lg rounded-2xl border bg-[#061214] text-[#F5F1E8] overflow-hidden shadow-2xl"
+        className="relative w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border bg-[#061214] text-[#F5F1E8] shadow-2xl"
         style={{ borderColor: `${badge.accentHex}66` }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -181,19 +181,19 @@ export const DigitalBadgeModal: React.FC<DigitalBadgeModalProps> = ({ badge, onC
           type="button"
           onClick={onClose}
           aria-label="Close badge preview"
-          className="absolute top-4 right-4 z-10 w-9 h-9 rounded-lg flex items-center justify-center bg-white/10 hover:bg-white/20 text-[#F5F1E8] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB800]"
+          className="absolute top-3 right-3 sm:top-4 sm:right-4 z-10 w-9 h-9 rounded-lg flex items-center justify-center bg-white/10 hover:bg-white/20 text-[#F5F1E8] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB800]"
         >
           <X className="w-4 h-4" />
         </button>
 
         <div
-          className="p-6 sm:p-8 text-center space-y-5"
+          className="p-5 sm:p-8 text-center space-y-4 sm:space-y-5"
           style={{
             background: `radial-gradient(circle at 50% 20%, ${badge.surfaceHex}, #030712 85%)`,
           }}
         >
           <p
-            className="font-mono-tabular text-[11px] font-semibold tracking-widest uppercase"
+            className="font-mono-tabular text-[11px] font-semibold tracking-widest uppercase pr-8 sm:pr-0"
             style={{ color: badge.accentHex }}
           >
             CLOUDSPIRE – DARJEELING · Official Digital Badge
@@ -212,7 +212,7 @@ export const DigitalBadgeModal: React.FC<DigitalBadgeModalProps> = ({ badge, onC
             </p>
             <h2
               id="badge-modal-title"
-              className="font-adventure text-2xl sm:text-3xl font-bold text-[#F5F1E8]"
+              className="font-adventure text-xl sm:text-3xl font-bold text-[#F5F1E8]"
             >
               {badge.achievementTitle}
             </h2>
@@ -220,13 +220,13 @@ export const DigitalBadgeModal: React.FC<DigitalBadgeModalProps> = ({ badge, onC
 
           <div className="pt-3 border-t border-white/10 space-y-1">
             <p className="text-xs text-[#F5F1E8]/60">Awarded to Explorer</p>
-            <p className="font-display text-xl font-bold text-white">{badge.recipientName}</p>
+            <p className="font-display text-lg sm:text-xl font-bold text-white">{badge.recipientName}</p>
             <p className="text-xs text-[#F5F1E8]/75 max-w-md mx-auto leading-relaxed pt-1">
               {badge.achievementSummary}
             </p>
           </div>
 
-          <div className="rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-xs font-mono-tabular text-[#F5F1E8]/85 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1">
+          <div className="rounded-xl border border-white/10 bg-white/[0.04] px-3 sm:px-4 py-2.5 sm:py-3 text-xs font-mono-tabular text-[#F5F1E8]/85 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1">
             <span>Passport {badge.passportId}</span>
             <span aria-hidden="true">·</span>
             <span>
@@ -239,21 +239,21 @@ export const DigitalBadgeModal: React.FC<DigitalBadgeModalProps> = ({ badge, onC
           </div>
         </div>
 
-        <div className="px-6 py-4 bg-[#030712] border-t border-white/10 space-y-3">
+        <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-[#030712] border-t border-white/10 space-y-3">
           {shareFeedback && (
             <p className="text-xs text-[#10B981] flex items-center justify-center gap-1.5">
               <Check className="w-3.5 h-3.5" />
               <span>{shareFeedback}</span>
             </p>
           )}
-          <div className="flex flex-wrap items-center justify-end gap-3">
+          <div className="flex flex-wrap items-center justify-end gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={() => {
                 void handleShare();
               }}
               disabled={sharing}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-white/20 text-xs font-semibold text-[#F5F1E8] hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB800]"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl border border-white/20 text-xs font-semibold text-[#F5F1E8] hover:bg-white/10 transition-colors whitespace-nowrap shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FFB800]"
             >
               <Share2 className="w-4 h-4" />
               <span>{sharing ? 'Preparing...' : 'Share Badge'}</span>
@@ -261,7 +261,7 @@ export const DigitalBadgeModal: React.FC<DigitalBadgeModalProps> = ({ badge, onC
             <button
               type="button"
               onClick={() => downloadBadgePng(badge)}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-[#030712] transition-opacity hover:opacity-90 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl text-xs font-bold text-[#030712] transition-opacity hover:opacity-90 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
               style={{ backgroundColor: badge.accentHex }}
             >
               <Download className="w-4 h-4" />

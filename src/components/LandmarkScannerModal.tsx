@@ -470,7 +470,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="scanner-modal-title"
@@ -481,15 +481,15 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
         }
       }}
     >
-      <div className="w-full max-w-xl rounded-2xl bg-[#F5F1E8] dark:bg-[#0B1416] border border-[#102E2A]/20 dark:border-white/15 p-6 shadow-2xl max-h-[90vh] overflow-y-auto">
-        <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#102E2A]/15 dark:border-white/10">
-          <div className="flex items-center gap-2.5">
+      <div className="w-full max-w-xl rounded-2xl bg-[#F5F1E8] dark:bg-[#0B1416] border border-[#102E2A]/20 dark:border-white/15 p-4 sm:p-6 shadow-2xl max-h-[90dvh] overflow-y-auto">
+        <div className="flex items-start sm:items-center justify-between gap-3 pb-3.5 sm:pb-4 border-b border-[#102E2A]/15 dark:border-white/10">
+          <div className="flex items-center gap-2.5 min-w-0 flex-1">
             {mode === 'qr' ? (
-              <QrCode className="w-5 h-5 text-[#FFB800]" />
+              <QrCode className="w-5 h-5 text-[#FFB800] shrink-0" />
             ) : (
-              <Camera className="w-5 h-5 text-[#FFB800]" />
+              <Camera className="w-5 h-5 text-[#FFB800] shrink-0" />
             )}
-            <h2 id="scanner-modal-title" className="text-lg font-bold">
+            <h2 id="scanner-modal-title" className="text-base sm:text-lg font-bold break-words">
               {mode === 'qr' ? 'Checkpoint QR Check-In' : 'Photo Verification'} — {displayTargetName}
             </h2>
           </div>
@@ -500,7 +500,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
               onClose();
             }}
             aria-label="Close Landmark Scanner"
-            className="p-1.5 rounded-lg hover:bg-black/10 dark:hover:bg-white/10"
+            className="p-1.5 rounded-lg hover:bg-black/10 dark:hover:bg-white/10 shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -845,10 +845,10 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
         )}
 
         {scanResult && mode === 'photo' && (
-          <div className="mt-4 p-4 rounded-xl bg-white dark:bg-[#030712] border border-[#102E2A]/15 dark:border-white/15 space-y-2 text-xs">
-            <div className="flex items-center justify-between font-semibold text-sm">
-              <span>Detected: {scanResult.detectedLandmark}</span>
-              <span className="font-mono-tabular text-[#FFB800]">
+          <div className="mt-4 p-3.5 sm:p-4 rounded-xl bg-white dark:bg-[#030712] border border-[#102E2A]/15 dark:border-white/15 space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 font-semibold text-sm">
+              <span className="min-w-0">Detected: {scanResult.detectedLandmark}</span>
+              <span className="font-mono-tabular text-[#FFB800] shrink-0">
                 {scanResult.confidence}% confidence
               </span>
             </div>

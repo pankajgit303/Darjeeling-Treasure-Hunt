@@ -71,14 +71,14 @@ export const QuestWorkspace: React.FC<QuestWorkspaceProps> = ({
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 pb-16 space-y-6">
+    <div className="max-w-7xl mx-auto px-3.5 sm:px-6 pt-4 sm:pt-6 pb-4 sm:pb-10 space-y-4 sm:space-y-6">
       {/* Header Strip */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
+        <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-widest text-[#10B981]">
             Solve in Any Order · {stamps.length}/{safeLocations.length} Verified
           </p>
-          <h1 className="font-display text-2xl sm:text-3xl font-bold mt-0.5">
+          <h1 className="font-display text-xl sm:text-3xl font-bold mt-0.5">
             Darjeeling Mysteries &amp; Live GPS Map
           </h1>
         </div>
@@ -129,24 +129,24 @@ export const QuestWorkspace: React.FC<QuestWorkspaceProps> = ({
       </div>
 
       {/* Main Split Workspace: Map Left + Riddle & Scanner Right */}
-      <div className="grid lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-7 space-y-5">
+      <div className="grid lg:grid-cols-12 gap-5 sm:gap-6 items-start">
+        <div className="lg:col-span-7 min-w-0 space-y-4 sm:space-y-5">
           <TreasureMap quotaExceeded={quotaExceeded} />
 
           {/* Selected Destination Cultural Overview Card */}
           <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] overflow-hidden grid sm:grid-cols-12">
-            <div className="sm:col-span-5 h-44 sm:h-auto">
+            <div className="sm:col-span-5 h-40 sm:h-auto">
               <LocationArtwork location={selectedLocation} revealed={isSelectedRevealed} />
             </div>
-            <div className="sm:col-span-7 p-5 space-y-2.5">
-              <div className="flex items-center justify-between text-xs font-mono-tabular text-[#FFB800]">
+            <div className="sm:col-span-7 p-4 sm:p-5 space-y-2.5 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono-tabular text-[#FFB800]">
                 <span className="inline-flex items-center gap-1">
                   <Mountain className="w-3.5 h-3.5" />
                   {selectedLocation.elevationMeters} m · {selectedLocation.difficulty}
                 </span>
                 <span>+{selectedLocation.baseXp} Base Credits</span>
               </div>
-              <h2 className="font-display text-xl font-bold">
+              <h2 className="font-display text-lg sm:text-xl font-bold">
                 {isSelectedRevealed ? selectedLocation.name : `Mystery #${selectedLocation.order}`}
               </h2>
               <p className="text-xs text-[#030712]/75 dark:text-[#F5F1E8]/75 leading-relaxed">
@@ -167,7 +167,7 @@ export const QuestWorkspace: React.FC<QuestWorkspaceProps> = ({
           </div>
         </div>
 
-        <div className="lg:col-span-5 space-y-5">
+        <div className="lg:col-span-5 min-w-0 space-y-4 sm:space-y-5">
           <RiddleEnginePanel
             onOpenPhotoScanner={() => onOpenScanner('photo')}
             onOpenQrScanner={() => onOpenScanner('qr')}

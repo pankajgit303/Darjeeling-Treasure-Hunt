@@ -219,10 +219,25 @@ export const TreasureChest3D: React.FC<TreasureChest3DProps> = ({ opened, classN
 
     tick();
 
+    const handleResize = () => {
+      if (!container || disposed) return;
+      const w = container.clientWidth || width;
+      const h = container.clientHeight || height;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h, false);
+    };
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(handleResize) : null;
+    resizeObserver?.observe(container);
+    window.addEventListener('resize', handleResize);
+
     return () => {
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      resizeObserver?.disconnect();
+      window.removeEventListener('resize', handleResize);
       renderer.dispose();
     };
   }, []);
@@ -231,7 +246,7 @@ export const TreasureChest3D: React.FC<TreasureChest3DProps> = ({ opened, classN
     <div
       ref={mountRef}
       data-testid="treasure-chest-3d"
-      className={`w-full h-[240px] ${className}`}
+      className={`w-full h-[190px] sm:h-[240px] ${className}`}
       aria-label="3D Himalayan Treasure Chest"
     />
   );

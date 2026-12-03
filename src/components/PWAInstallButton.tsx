@@ -115,9 +115,9 @@ export const OfflineIndicator: React.FC = () => {
   if (isOnline) return null;
 
   return (
-    <div className="fixed bottom-20 left-4 z-40 flex items-center gap-2 rounded-lg bg-[#FFB800] px-3 py-2 text-xs font-semibold text-[#030712] shadow-lg">
-      <WifiOff className="w-3.5 h-3.5" />
-      <span>Offline Mode — Cached Darjeeling clues active</span>
+    <div className="fixed bottom-[4.5rem] sm:bottom-20 left-3 sm:left-4 z-40 max-w-[calc(100vw-5.5rem)] flex items-center gap-2 rounded-lg bg-[#FFB800] px-3 py-2 text-xs font-semibold text-[#030712] shadow-lg">
+      <WifiOff className="w-3.5 h-3.5 shrink-0" />
+      <span className="truncate">Offline Mode — Cached Darjeeling clues active</span>
     </div>
   );
 };

@@ -201,17 +201,17 @@ export const AuthModal: React.FC = () => {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="auth-modal-heading"
     >
-      <div className="w-full max-w-lg rounded-2xl bg-[#F5F1E8] dark:bg-[#0B1416] border border-[#102E2A]/20 dark:border-white/15 p-6 shadow-2xl max-h-[92vh] overflow-y-auto">
-        <div className="flex items-center justify-between gap-4 pb-4 border-b border-[#102E2A]/15 dark:border-white/10">
-          <div className="flex items-center gap-2.5">
-            <Compass className="w-5 h-5 text-[#FFB800]" />
-            <div>
-              <h2 id="auth-modal-heading" className="text-lg font-bold">
+      <div className="w-full max-w-lg rounded-2xl bg-[#F5F1E8] dark:bg-[#0B1416] border border-[#102E2A]/20 dark:border-white/15 p-4 sm:p-6 shadow-2xl max-h-[92dvh] overflow-y-auto">
+        <div className="flex items-start justify-between gap-3 pb-3.5 sm:pb-4 border-b border-[#102E2A]/15 dark:border-white/10">
+          <div className="flex items-start gap-2.5 min-w-0 flex-1">
+            <Compass className="w-5 h-5 text-[#FFB800] shrink-0 mt-0.5" />
+            <div className="min-w-0">
+              <h2 id="auth-modal-heading" className="text-base sm:text-lg font-bold">
                 {postAuthView === 'admin' ? 'Admin Dashboard Sign In' : 'Sign In to CLOUDSPIRE – DARJEELING'}
               </h2>
               <p className="text-xs text-[#030712]/65 dark:text-[#F5F1E8]/65">
@@ -228,7 +228,7 @@ export const AuthModal: React.FC = () => {
               setAuthModalOpen(false);
             }}
             aria-label="Close sign in dialog"
-            className="p-1.5 rounded-lg hover:bg-black/10 dark:hover:bg-white/10"
+            className="p-1.5 rounded-lg hover:bg-black/10 dark:hover:bg-white/10 shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -241,14 +241,14 @@ export const AuthModal: React.FC = () => {
               <p className="text-xs font-semibold text-[#102E2A] dark:text-[#FFB800] mb-1.5">
                 Choose Adventure Mode
               </p>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                 {(['Solo Adventure', 'Team Adventure', 'Expedition Challenge'] as AdventureMode[]).map(
                   (item) => (
                     <button
                       key={item}
                       type="button"
                       onClick={() => setMode(item)}
-                      className={`px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
+                      className={`px-1.5 sm:px-2.5 py-2 rounded-lg text-[11px] sm:text-xs font-medium border transition-colors text-center leading-tight ${
                         mode === item
                           ? 'bg-[#102E2A] text-[#F5F1E8] border-[#FFB800] dark:bg-[#FFB800] dark:text-[#030712]'
                           : 'border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5'
@@ -265,7 +265,7 @@ export const AuthModal: React.FC = () => {
               <p className="text-xs font-semibold text-[#102E2A] dark:text-[#FFB800] mb-1.5">
                 Difficulty &amp; Credits Multiplier
               </p>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                 {(
                   [
                     { id: 'Easy', mult: '1.0x Credits' },
@@ -277,13 +277,15 @@ export const AuthModal: React.FC = () => {
                     key={item.id}
                     type="button"
                     onClick={() => setDifficulty(item.id)}
-                    className={`px-2.5 py-2 rounded-lg text-xs font-medium border transition-colors ${
+                    className={`px-1.5 sm:px-2.5 py-2 rounded-lg text-[11px] sm:text-xs font-medium border transition-colors text-center leading-tight flex flex-col sm:block items-center justify-center ${
                       difficulty === item.id
                         ? 'bg-[#10B981] text-[#030712] border-[#10B981] font-semibold'
                         : 'border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5'
                     }`}
                   >
-                    {item.id} · {item.mult}
+                    <span>{item.id}</span>
+                    <span className="hidden sm:inline"> · </span>
+                    <span className="opacity-85 sm:opacity-100">{item.mult}</span>
                   </button>
                 ))}
               </div>
