@@ -1,12 +1,10 @@
 {
-  "projectId": "gen-lang-client-0092681194",
-  "appId": "1:1034263086060:web:1ef483def067f1c31f76c9",
-  "apiKey": "AIzaSyDX9QHDXu6vt3KhbrNoy8KGqRXR4NVq8sw",
-  "authDomain": "gen-lang-client-0092681194.firebaseapp.com",
-  "firestoreDatabaseId": "ai-studio-darjeelingtreasu-5ee34761-e994-4bcd-b201-2123e2c48aed",
-  "storageBucket": "gen-lang-client-0092681194.firebasestorage.app",
-  "messagingSenderId": "1034263086060",
-  "measurementId": "",
-  "oAuthClientId": "1034263086060-qf8br6k6d9onkrrdgnqkcah9crf2ceb3.apps.googleusercontent.com",
-  "recaptchaSiteKey": ""
+  "projectId": "cloudspire-a5375",
+  "appId": "1:876653254145:web:ee7543a8b37b459d355200",
+  "apiKey": "AIzaSyC38WpCS7D4bRIPUoLidu4sYeTa7KxSWUU",
+  "authDomain": "cloudspire-a5375.firebaseapp.com",
+  "firestoreDatabaseId": "(default)",
+  "storageBucket": "cloudspire-a5375.firebasestorage.app",
+  "messagingSenderId": "876653254145",
+  "measurementId": ""
 }
