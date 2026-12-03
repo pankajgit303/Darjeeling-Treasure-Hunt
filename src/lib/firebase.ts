@@ -56,6 +56,7 @@ import {
   buildDailyBonusTxId,
   buildMysteryRewardTxId,
   buildWelcomeTxId,
+  evaluateWelcomeBonusClaimEligibility,
   evaluateWelcomeCreditsForProfile,
   getIstDateKey,
   isValidVerificationMethodForMysteryCredits,
@@ -519,6 +520,15 @@ export async function syncUserProfileToFirestore(
               mergedProfile.teamId ||
               (typeof data.teamId === 'string' ? data.teamId : undefined);
 
+            const welcomeDecision = evaluateWelcomeCreditsForProfile({
+              userExists: true,
+              welcomeTxExists: welcomeSnap.exists(),
+              welcomeBonusClaimedField:
+                typeof data.welcomeBonusClaimed === 'boolean'
+                  ? data.welcomeBonusClaimed
+                  : undefined,
+            });
+
             tx.update(publicRef, {
               username: safePersistedName.length >= 2 ? safePersistedName : 'Cloudspire Explorer',
               avatarUrl: sanitizeAvatarUrl(resolvedAvatar),
@@ -527,6 +537,9 @@ export async function syncUserProfileToFirestore(
               streakDays: boundedStreak,
               adventureMode: normalizedMode,
               difficulty: normalizedDifficulty,
+              ...(typeof data.welcomeBonusClaimed === 'boolean'
+                ? { welcomeBonusClaimed: data.welcomeBonusClaimed }
+                : {}),
               ...(nextTeamId ? { teamId: nextTeamId.slice(0, 128) } : {}),
               updatedAt: serverTimestamp(),
             });
@@ -540,6 +553,7 @@ export async function syncUserProfileToFirestore(
               adventureMode: normalizedMode,
               difficulty: normalizedDifficulty,
               avatarUrl: resolvedAvatar,
+              welcomeBonusClaimed: welcomeDecision.welcomeBonusClaimed,
               teamId: nextTeamId,
             };
           }
@@ -565,22 +579,10 @@ export async function syncUserProfileToFirestore(
             streakDays: boundedStreak,
             adventureMode: mergedProfile.adventureMode,
             difficulty: resolvedDifficulty,
+            welcomeBonusClaimed: welcomeDecision.welcomeBonusClaimed,
             ...(mergedProfile.teamId ? { teamId: mergedProfile.teamId.slice(0, 128) } : {}),
-            ...(welcomeDecision.grantWelcomeCredits ? { lastCreditTxId: welcomeTxId } : {}),
             updatedAt: serverTimestamp(),
           });
-
-          if (welcomeDecision.grantWelcomeCredits) {
-            tx.set(welcomeRef, {
-              id: welcomeTxId,
-              uid,
-              type: 'welcome_bonus',
-              amount: WELCOME_CREDITS,
-              balanceAfter: WELCOME_CREDITS,
-              reason: 'New explorer welcome credits (one-time sign-up bonus)',
-              createdAt: serverTimestamp(),
-            });
-          }
 
           return {
             username: safeUsername,
@@ -591,6 +593,7 @@ export async function syncUserProfileToFirestore(
             adventureMode: mergedProfile.adventureMode,
             difficulty: resolvedDifficulty,
             avatarUrl: resolvedAvatar,
+            welcomeBonusClaimed: welcomeDecision.welcomeBonusClaimed,
             teamId: mergedProfile.teamId,
           };
         })
@@ -606,6 +609,7 @@ export async function syncUserProfileToFirestore(
         adventureMode: txResult.adventureMode,
         difficulty: txResult.difficulty,
         avatarUrl: txResult.avatarUrl,
+        welcomeBonusClaimed: txResult.welcomeBonusClaimed,
         teamId: txResult.teamId,
       };
     } catch (err) {
@@ -650,6 +654,93 @@ export async function syncUserProfileToFirestore(
 
   profileSyncInFlight.set(uid, runSync);
   return runSync;
+}
+
+export async function claimWelcomeCreditsInFirestore(
+  profile: PlayerProfile
+): Promise<{ alreadyClaimed: boolean; newXp: number; newLevel: number }> {
+  if (!auth.currentUser) {
+    throw new Error('Sign in with Email or Google to claim your 50 welcome credits.');
+  }
+  const uid = auth.currentUser.uid;
+  const welcomeTxId = buildWelcomeTxId();
+  const userRef = doc(db, 'users', uid);
+  const welcomeRef = doc(db, 'users', uid, 'creditTransactions', welcomeTxId);
+  const path = `users/${uid}/creditTransactions/${welcomeTxId}`;
+
+  try {
+    const existingUser = await getDoc(userRef);
+    if (!existingUser.exists()) {
+      await syncUserProfileToFirestore(profile, { preferIncomingSettings: true });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `users/${uid}`);
+  }
+
+  try {
+    return await enqueueUserCreditTx(uid, () =>
+      runTransaction(db, async (tx) => {
+        const [userSnap, welcomeSnap] = await Promise.all([
+          tx.get(userRef),
+          tx.get(welcomeRef),
+        ]);
+        const userData = userSnap.exists() ? userSnap.data() : undefined;
+        const currentXp = Math.min(
+          1000000,
+          Math.max(0, Math.round(Number(userData?.xp ?? 0)))
+        );
+        const currentLevel = calculateLevelFromXp(currentXp);
+
+        const eligibility = evaluateWelcomeBonusClaimEligibility({
+          isSignedIn: Boolean(auth.currentUser),
+          isGuest: Boolean(profile.isGuest),
+          userExists: userSnap.exists(),
+          welcomeTxExists: welcomeSnap.exists(),
+          welcomeBonusClaimedField:
+            typeof userData?.welcomeBonusClaimed === 'boolean'
+              ? userData.welcomeBonusClaimed
+              : undefined,
+        });
+
+        if (!eligibility.eligible) {
+          return {
+            alreadyClaimed: true,
+            newXp: currentXp,
+            newLevel: currentLevel,
+          };
+        }
+
+        const nextXp = Math.min(1000000, currentXp + WELCOME_CREDITS);
+        const nextLevel = calculateLevelFromXp(nextXp);
+
+        tx.set(welcomeRef, {
+          id: welcomeTxId,
+          uid,
+          type: 'welcome_bonus',
+          amount: WELCOME_CREDITS,
+          balanceAfter: nextXp,
+          reason: 'First-time sign-up welcome credits claimed on Home page',
+          createdAt: serverTimestamp(),
+        });
+
+        tx.update(userRef, {
+          xp: nextXp,
+          level: nextLevel,
+          welcomeBonusClaimed: true,
+          lastCreditTxId: welcomeTxId,
+          updatedAt: serverTimestamp(),
+        });
+
+        return {
+          alreadyClaimed: false,
+          newXp: nextXp,
+          newLevel: nextLevel,
+        };
+      })
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
 }
 
 export async function awardMysteryCreditsInFirestore(params: {
@@ -1486,6 +1577,67 @@ export async function syncTeamToFirestore(team: TeamInfo): Promise<void> {
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
+}
+
+export async function resetAllUsersInFirestore(): Promise<{
+  deletedUsers: number;
+  deletedRecords: number;
+}> {
+  if (!auth.currentUser) {
+    throw new Error('Admin sign-in is required to reset Firestore user records.');
+  }
+  const canReset = await resolveAdminStatus(auth.currentUser);
+  if (!canReset) {
+    throw new Error('Only authorized administrator accounts can reset Firestore users.');
+  }
+
+  const refsToDelete: Array<ReturnType<typeof doc>> = [];
+  let deletedUsers = 0;
+
+  for (const topCollection of ['leaderboard', 'progress', 'submissions', 'teams'] as const) {
+    try {
+      const snap = await getDocs(collection(db, topCollection));
+      snap.docs.forEach((d) => refsToDelete.push(d.ref));
+    } catch (err) {
+      handleFirestoreError(err, OperationType.LIST, topCollection);
+    }
+  }
+
+  try {
+    const usersSnap = await getDocs(collection(db, 'users'));
+    deletedUsers = usersSnap.size;
+    for (const userDoc of usersSnap.docs) {
+      const uid = userDoc.id;
+      for (const subCol of ['unlockedClues', 'creditTransactions', 'daily'] as const) {
+        try {
+          const subSnap = await getDocs(collection(db, 'users', uid, subCol));
+          subSnap.docs.forEach((sd) => refsToDelete.push(sd.ref));
+        } catch (err) {
+          handleFirestoreError(err, OperationType.LIST, `users/${uid}/${subCol}`);
+        }
+      }
+      refsToDelete.push(doc(db, 'users', uid, 'private', 'info'));
+      refsToDelete.push(userDoc.ref);
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'users');
+  }
+
+  for (let i = 0; i < refsToDelete.length; i += 400) {
+    const chunk = refsToDelete.slice(i, i + 400);
+    const batch = writeBatch(db);
+    chunk.forEach((refDoc) => batch.delete(refDoc));
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, 'users');
+    }
+  }
+
+  return {
+    deletedUsers,
+    deletedRecords: refsToDelete.length,
+  };
 }
 
 export function buildProfileFromFirebaseUser(

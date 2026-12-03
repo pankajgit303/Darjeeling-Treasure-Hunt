@@ -64,11 +64,53 @@ export function isValidVerificationMethodForMysteryCredits(
 export function evaluateWelcomeCreditsForProfile(params: {
   userExists: boolean;
   welcomeTxExists: boolean;
-}): { grantWelcomeCredits: boolean; initialXp: number } {
-  const eligible = !params.userExists && !params.welcomeTxExists;
+  welcomeBonusClaimedField?: boolean;
+}): { grantWelcomeCredits: boolean; initialXp: number; welcomeBonusClaimed: boolean } {
+  if (!params.userExists) {
+    const alreadyHadTx = Boolean(params.welcomeTxExists);
+    return {
+      grantWelcomeCredits: false,
+      initialXp: 0,
+      welcomeBonusClaimed: alreadyHadTx,
+    };
+  }
+
+  const stillClaimable =
+    params.welcomeBonusClaimedField === false && !params.welcomeTxExists;
+
   return {
-    grantWelcomeCredits: eligible,
-    initialXp: eligible ? WELCOME_CREDITS : 0,
+    grantWelcomeCredits: false,
+    initialXp: 0,
+    welcomeBonusClaimed: !stillClaimable,
+  };
+}
+
+export function evaluateWelcomeBonusClaimEligibility(params: {
+  isSignedIn: boolean;
+  isGuest: boolean;
+  userExists: boolean;
+  welcomeTxExists: boolean;
+  welcomeBonusClaimedField?: boolean;
+}): { eligible: boolean; awardCredits: number; reason?: string } {
+  if (!params.isSignedIn || params.isGuest) {
+    return {
+      eligible: false,
+      awardCredits: 0,
+      reason: 'Sign in with Email or Google to claim your 50 welcome credits.',
+    };
+  }
+
+  if (!params.userExists || params.welcomeTxExists || params.welcomeBonusClaimedField !== false) {
+    return {
+      eligible: false,
+      awardCredits: 0,
+      reason: 'Welcome credits can only be claimed once after first-time sign-up.',
+    };
+  }
+
+  return {
+    eligible: true,
+    awardCredits: WELCOME_CREDITS,
   };
 }
 

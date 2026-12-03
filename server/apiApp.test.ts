@@ -186,6 +186,25 @@ test('createApiApp and Vercel api/index handler serve 20 mysteries and enforce 1
       assert.equal(farScanJson.checkpointUnlocked, false);
       assert.equal(farScanJson.gpsVerified, false);
       assert.equal(farScanJson.requiredRadiusMeters, 100);
+
+      // Reset all users via API and verify leaderboard & claimed checkpoints are cleared
+      const resetRes = await fetch(`${baseUrl}/api/index?__vercel_path=admin/reset-users`, {
+        method: 'POST',
+      });
+      assert.equal(resetRes.status, 200);
+      const resetJson = (await resetRes.json()) as {
+        ok: boolean;
+        leaderboard: unknown[];
+        logs: unknown[];
+      };
+      assert.equal(resetJson.ok, true);
+      assert.deepEqual(resetJson.leaderboard, []);
+      assert.deepEqual(resetJson.logs, []);
+
+      const lbAfterResetRes = await fetch(`${baseUrl}/api/index?__vercel_path=leaderboard`);
+      assert.equal(lbAfterResetRes.status, 200);
+      const lbAfterResetJson = (await lbAfterResetRes.json()) as { leaderboard: unknown[] };
+      assert.deepEqual(lbAfterResetJson.leaderboard, []);
     } finally {
       await new Promise<void>((resolve) => srv.close(() => resolve()));
     }

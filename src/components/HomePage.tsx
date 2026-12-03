@@ -4,15 +4,18 @@ import {
   Award,
   Bot,
   Camera,
+  CheckCircle2,
   Coins,
   Compass,
+  Gift,
   MapPin,
   Mountain,
   Sparkles,
   TrainFront,
   Trophy,
+  X,
 } from 'lucide-react';
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { ACHIEVEMENT_BADGES, FESTIVAL_REWARDS } from '../data/darjeelingLocations';
 import { getLocalizedHistorySummary, getLocalizedRiddle } from '../i18n/locationTranslations';
 import { REWARD_TRANSLATIONS } from '../i18n/translations';
@@ -31,13 +34,37 @@ export const HomePage: React.FC = () => {
     player,
     preferredDifficulty,
     liveConditions,
+    welcomePopupDismissed,
     setActiveView,
     setPostAuthView,
     setAuthModalOpen,
     selectLocation,
+    dismissWelcomePopup,
+    claimWelcomeCredits,
   } = useQuestStore();
 
   const [difficultyFilter, setDifficultyFilter] = useState<'All' | DifficultyLevel>('All');
+  const [claimingWelcome, setClaimingWelcome] = useState(false);
+  const [welcomeError, setWelcomeError] = useState<string | null>(null);
+  const [welcomeClaimedToast, setWelcomeClaimedToast] = useState(false);
+
+  const showWelcomePopup = Boolean(
+    player && !player.isGuest && player.welcomeBonusClaimed === false && !welcomePopupDismissed
+  );
+
+  const handleClaimWelcomeCredits = async () => {
+    if (claimingWelcome) return;
+    setClaimingWelcome(true);
+    setWelcomeError(null);
+    const res = await claimWelcomeCredits();
+    setClaimingWelcome(false);
+    if (res.ok) {
+      setWelcomeClaimedToast(true);
+      window.setTimeout(() => setWelcomeClaimedToast(false), 5000);
+    } else if (!res.alreadyClaimed) {
+      setWelcomeError(res.error || t('home.welcomeBonusError'));
+    }
+  };
 
   const unlockedIds = new Set(stamps.map((s) => s.locationId));
   const customCount = Math.max(0, locations.length - 20);
@@ -82,6 +109,80 @@ export const HomePage: React.FC = () => {
 
   return (
     <div className="space-y-10 sm:space-y-16 pb-8 sm:pb-16 overflow-x-clip">
+      <AnimatePresence>
+        {showWelcomePopup && (
+          <motion.aside
+            key="welcome-credits-popup"
+            initial={{ opacity: 0, y: -16, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -12, scale: 0.96 }}
+            transition={{ duration: 0.25 }}
+            role="status"
+            aria-live="polite"
+            aria-label={t('home.welcomeBonusTitle')}
+            className="fixed top-20 right-3 sm:right-6 z-50 w-[min(calc(100vw-1.5rem),23rem)] rounded-2xl border-2 border-[#FFB800] bg-[#F5F1E8] dark:bg-[#0B1416] text-[#030712] dark:text-[#F5F1E8] p-4 shadow-2xl space-y-3"
+          >
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#FFB800]/18 border border-[#FFB800]/45 flex items-center justify-center shrink-0">
+                <Gift className="w-5 h-5 text-[#FFB800]" />
+              </div>
+              <div className="min-w-0 flex-1 space-y-1">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#b47b00] dark:text-[#FFB800]">
+                  {t('home.welcomeBonusEyebrow')}
+                </p>
+                <h3 className="font-display text-sm sm:text-base font-bold leading-snug">
+                  {t('home.welcomeBonusTitle')}
+                </h3>
+                <p className="text-xs text-[#030712]/75 dark:text-[#F5F1E8]/75 leading-relaxed">
+                  {t('home.welcomeBonusDesc')}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={dismissWelcomePopup}
+                aria-label={t('common.close')}
+                className="p-1.5 rounded-lg hover:bg-black/10 dark:hover:bg-white/10 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {welcomeError && (
+              <p className="text-xs text-red-600 dark:text-red-400 bg-red-500/10 border border-red-500/25 rounded-lg px-2.5 py-1.5">
+                {welcomeError}
+              </p>
+            )}
+
+            <button
+              type="button"
+              disabled={claimingWelcome}
+              onClick={() => void handleClaimWelcomeCredits()}
+              className="w-full py-2.5 px-4 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-2 hover:bg-[#e5a600] disabled:opacity-60 transition-colors shadow-md"
+            >
+              <Coins className="w-4 h-4" />
+              <span>
+                {claimingWelcome ? t('home.claimingCreditsBtn') : t('home.claim50CreditsBtn')}
+              </span>
+            </button>
+          </motion.aside>
+        )}
+
+        {welcomeClaimedToast && !showWelcomePopup && (
+          <motion.div
+            key="welcome-credits-claimed-toast"
+            initial={{ opacity: 0, y: -12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+            role="status"
+            aria-live="polite"
+            className="fixed top-20 right-3 sm:right-6 z-50 w-[min(calc(100vw-1.5rem),22rem)] rounded-2xl border border-[#10B981]/50 bg-[#0B1416] text-[#F5F1E8] px-4 py-3 shadow-2xl flex items-center gap-2.5 text-xs font-semibold"
+          >
+            <CheckCircle2 className="w-4 h-4 text-[#10B981] shrink-0" />
+            <span>{t('home.welcomeBonusClaimedToast')}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Full-Screen Cinematic Hero Section */}
       <section className="relative overflow-hidden border-b border-[#102E2A]/15 dark:border-white/10">
         <div className="absolute inset-0">

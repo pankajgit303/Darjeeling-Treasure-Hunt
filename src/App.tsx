@@ -24,6 +24,7 @@ import {
   fetchUnlockedCluesFromFirestore,
   fetchUserProgressFromFirestore,
   seedDefaultLocationsIfEmptyInFirestore,
+  signOutFirebase,
   subscribeLocationsFromFirestore,
   syncUserProfileToFirestore,
 } from './lib/firebase';
@@ -138,59 +139,83 @@ export default function App() {
 
   // Subscribe once to persistent Firebase Auth sessions and restore Firestore progress
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (fbUser) => {
-      const store = useQuestStore.getState();
-      if (!fbUser) {
-        if (!store.player?.isGuest) {
-          store.logoutPlayer();
+    let cancelled = false;
+    let unsub: (() => void) | undefined;
+
+    const initAuthListener = async () => {
+      try {
+        if (
+          typeof window !== 'undefined' &&
+          window.localStorage.getItem('dq_force_reset_signout_v8') === '1'
+        ) {
+          window.localStorage.removeItem('dq_force_reset_signout_v8');
+          await signOutFirebase().catch(() => {});
         }
-        store.setAuthReady(true);
-        return;
+      } catch {
+        // Ignore restricted storage errors
       }
 
-      store.setAuthReady(true);
-      if (store.authFlowInProgress) {
-        return;
-      }
+      if (cancelled) return;
 
-      const currentPlayer = store.player;
-      const sameUser = Boolean(currentPlayer && currentPlayer.uid === fbUser.uid);
-      const baseProfile = {
-        ...buildProfileFromFirebaseUser(
-          fbUser,
-          sameUser ? currentPlayer!.adventureMode : 'Expedition Challenge',
-          sameUser ? currentPlayer!.difficulty : store.preferredDifficulty || 'Hard'
-        ),
-        language: sameUser ? currentPlayer!.language : store.preferredLanguage || 'en',
-        ...(sameUser && currentPlayer?.username ? { username: currentPlayer.username } : {}),
-        ...(sameUser && currentPlayer?.avatarUrl ? { avatarUrl: currentPlayer.avatarUrl } : {}),
-      };
-      if (!sameUser || currentPlayer?.emailVerified !== fbUser.emailVerified) {
-        setAuthenticatedPlayer(baseProfile);
-      }
-
-      void syncUserProfileToFirestore(baseProfile)
-        .then(async (hydrated) => {
-          setAuthenticatedPlayer({
-            ...hydrated,
-            language: sameUser ? currentPlayer!.language : store.preferredLanguage || hydrated.language,
-          });
-          if (hydrated.isAdmin) {
-            void seedDefaultLocationsIfEmptyInFirestore(useQuestStore.getState().locations).catch(() => {});
+      unsub = onAuthStateChanged(auth, (fbUser) => {
+        const store = useQuestStore.getState();
+        if (!fbUser) {
+          if (!store.player?.isGuest) {
+            store.logoutPlayer();
           }
-          const locs = useQuestStore.getState().locations;
-          const [stamps, unlockedClues, completedDailyIds] = await Promise.all([
-            fetchUserProgressFromFirestore(fbUser.uid, locs),
-            fetchUnlockedCluesFromFirestore(fbUser.uid).catch(() => ({})),
-            fetchTodayDailyChallengesFromFirestore(fbUser.uid).catch(() => []),
-          ]);
-          setStamps(stamps);
-          useQuestStore.getState().setUnlockedClues(unlockedClues);
-          useQuestStore.getState().setCompletedDailyChallengeIds(completedDailyIds);
-        })
-        .catch(() => {});
-    });
-    return () => unsub();
+          store.setAuthReady(true);
+          return;
+        }
+
+        store.setAuthReady(true);
+        if (store.authFlowInProgress) {
+          return;
+        }
+
+        const currentPlayer = store.player;
+        const sameUser = Boolean(currentPlayer && currentPlayer.uid === fbUser.uid);
+        const baseProfile = {
+          ...buildProfileFromFirebaseUser(
+            fbUser,
+            sameUser ? currentPlayer!.adventureMode : 'Expedition Challenge',
+            sameUser ? currentPlayer!.difficulty : store.preferredDifficulty || 'Hard'
+          ),
+          language: sameUser ? currentPlayer!.language : store.preferredLanguage || 'en',
+          ...(sameUser && currentPlayer?.username ? { username: currentPlayer.username } : {}),
+          ...(sameUser && currentPlayer?.avatarUrl ? { avatarUrl: currentPlayer.avatarUrl } : {}),
+        };
+        if (!sameUser || currentPlayer?.emailVerified !== fbUser.emailVerified) {
+          setAuthenticatedPlayer(baseProfile);
+        }
+
+        void syncUserProfileToFirestore(baseProfile)
+          .then(async (hydrated) => {
+            setAuthenticatedPlayer({
+              ...hydrated,
+              language: sameUser ? currentPlayer!.language : store.preferredLanguage || hydrated.language,
+            });
+            if (hydrated.isAdmin) {
+              void seedDefaultLocationsIfEmptyInFirestore(useQuestStore.getState().locations).catch(() => {});
+            }
+            const locs = useQuestStore.getState().locations;
+            const [stamps, unlockedClues, completedDailyIds] = await Promise.all([
+              fetchUserProgressFromFirestore(fbUser.uid, locs),
+              fetchUnlockedCluesFromFirestore(fbUser.uid).catch(() => ({})),
+              fetchTodayDailyChallengesFromFirestore(fbUser.uid).catch(() => []),
+            ]);
+            setStamps(stamps);
+            useQuestStore.getState().setUnlockedClues(unlockedClues);
+            useQuestStore.getState().setCompletedDailyChallengeIds(completedDailyIds);
+          })
+          .catch(() => {});
+      });
+    };
+
+    void initAuthListener();
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
   }, [setAuthenticatedPlayer, setStamps]);
 
   return (

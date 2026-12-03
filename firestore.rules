@@ -36,7 +36,7 @@ service cloud.firestore {
 
     function isValidUserPublic(data, userId) {
       return data.keys().hasAll(['uid', 'username', 'passportId', 'xp', 'level', 'adventureMode', 'difficulty', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'username', 'avatarUrl', 'passportId', 'xp', 'level', 'streakDays', 'adventureMode', 'difficulty', 'teamId', 'lastCreditTxId', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'avatarUrl', 'passportId', 'xp', 'level', 'streakDays', 'adventureMode', 'difficulty', 'teamId', 'welcomeBonusClaimed', 'lastCreditTxId', 'updatedAt'])
         && data.uid == userId
         && isValidId(data.uid)
         && data.username is string && data.username.size() >= 2 && data.username.size() <= 48
@@ -48,6 +48,7 @@ service cloud.firestore {
         && data.adventureMode in ['Solo Adventure', 'Team Adventure', 'Expedition Challenge', 'Festival Challenge']
         && data.difficulty in ['Easy', 'Hard', 'Extreme']
         && (!('teamId' in data) || (data.teamId is string && data.teamId.size() <= 128))
+        && (!('welcomeBonusClaimed' in data) || data.welcomeBonusClaimed is bool)
         && (!('lastCreditTxId' in data) || isValidId(data.lastCreditTxId))
         && data.updatedAt == request.time;
     }
@@ -255,19 +256,15 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow get: if isValidId(userId) && isSignedIn();
-      allow list: if false;
+      allow list: if isAdmin();
       allow create: if isValidId(userId) && isOwner(userId) && isValidUserPublic(incoming(), userId) && (
         isAdmin() ||
         (
-          incoming().xp == 50
+          incoming().xp == 0
           && incoming().level == 1
-          && 'lastCreditTxId' in incoming()
-          && incoming().lastCreditTxId == 'welcome_bonus'
+          && 'welcomeBonusClaimed' in incoming()
+          && incoming().welcomeBonusClaimed == false
           && !exists(/databases/$(database)/documents/users/$(userId)/creditTransactions/welcome_bonus)
-          && existsAfter(/databases/$(database)/documents/users/$(userId)/creditTransactions/welcome_bonus)
-          && getAfter(/databases/$(database)/documents/users/$(userId)/creditTransactions/welcome_bonus).data.type == 'welcome_bonus'
-          && getAfter(/databases/$(database)/documents/users/$(userId)/creditTransactions/welcome_bonus).data.amount == 50
-          && getAfter(/databases/$(database)/documents/users/$(userId)/creditTransactions/welcome_bonus).data.balanceAfter == 50
         )
       );
       allow update: if isValidId(userId) && isValidUserPublic(incoming(), userId) && (
@@ -276,7 +273,24 @@ service cloud.firestore {
           isOwner(userId)
           && incoming().uid == existing().uid
           && incoming().passportId == existing().passportId
-          && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'avatarUrl', 'xp', 'level', 'streakDays', 'adventureMode', 'difficulty', 'teamId', 'lastCreditTxId', 'updatedAt'])
+          && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'avatarUrl', 'xp', 'level', 'streakDays', 'adventureMode', 'difficulty', 'teamId', 'welcomeBonusClaimed', 'lastCreditTxId', 'updatedAt'])
+          && (
+            (
+              'welcomeBonusClaimed' in existing()
+              && existing().welcomeBonusClaimed == false
+              && 'welcomeBonusClaimed' in incoming()
+              && incoming().welcomeBonusClaimed == true
+              && 'lastCreditTxId' in incoming()
+              && incoming().lastCreditTxId == 'welcome_bonus'
+              && !exists(/databases/$(database)/documents/users/$(userId)/creditTransactions/welcome_bonus)
+              && existsAfter(/databases/$(database)/documents/users/$(userId)/creditTransactions/welcome_bonus)
+            )
+            || (
+              (!('welcomeBonusClaimed' in existing()) && !('welcomeBonusClaimed' in incoming()))
+              || ('welcomeBonusClaimed' in existing() && 'welcomeBonusClaimed' in incoming() && incoming().welcomeBonusClaimed == existing().welcomeBonusClaimed)
+              || ('welcomeBonusClaimed' in existing() && !('welcomeBonusClaimed' in incoming()))
+            )
+          )
           && (
             incoming().xp == existing().xp ||
             (
@@ -335,10 +349,13 @@ service cloud.firestore {
               incoming().type == 'welcome_bonus'
               && transactionId == 'welcome_bonus'
               && incoming().amount == 50
-              && incoming().balanceAfter == 50
-              && !exists(/databases/$(database)/documents/users/$(userId))
+              && exists(/databases/$(database)/documents/users/$(userId))
+              && 'welcomeBonusClaimed' in get(/databases/$(database)/documents/users/$(userId)).data
+              && get(/databases/$(database)/documents/users/$(userId)).data.welcomeBonusClaimed == false
               && existsAfter(/databases/$(database)/documents/users/$(userId))
-              && getAfter(/databases/$(database)/documents/users/$(userId)).data.xp == 50
+              && getAfter(/databases/$(database)/documents/users/$(userId)).data.welcomeBonusClaimed == true
+              && getAfter(/databases/$(database)/documents/users/$(userId)).data.xp == get(/databases/$(database)/documents/users/$(userId)).data.xp + 50
+              && incoming().balanceAfter == getAfter(/databases/$(database)/documents/users/$(userId)).data.xp
             )
             || (
               incoming().type == 'mystery_reward'

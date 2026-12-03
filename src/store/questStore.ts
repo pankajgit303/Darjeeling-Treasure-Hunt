@@ -10,6 +10,7 @@ import {
   auth,
   awardDailyBonusInFirestore,
   awardMysteryCreditsInFirestore,
+  claimWelcomeCreditsInFirestore,
   clearCustomLocationsInFirestore,
   deleteEventFromFirestore,
   deleteLocationFromFirestore,
@@ -89,6 +90,7 @@ interface QuestStoreState {
   playerCoords: Coordinates | null;
   gpsError: string | null;
   lastTreasureUnlock: TreasureUnlockPayload | null;
+  welcomePopupDismissed: boolean;
 
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
@@ -107,6 +109,9 @@ interface QuestStoreState {
   refreshSuspiciousLogs: () => Promise<void>;
 
   setAuthenticatedPlayer: (profile: PlayerProfile) => void;
+  dismissWelcomePopup: () => void;
+  claimWelcomeCredits: () => Promise<{ ok: boolean; alreadyClaimed?: boolean; error?: string }>;
+  resetLocalUserState: () => void;
   startGuestSession: (options?: {
     username?: string;
     adventureMode?: AdventureMode;
@@ -248,6 +253,7 @@ export const useQuestStore = create<QuestStoreState>()(
       playerCoords: null,
       gpsError: null,
       lastTreasureUnlock: null,
+      welcomePopupDismissed: false,
 
       setTheme: (theme) => set({ theme }),
       toggleTheme: () => set((s) => ({ theme: s.theme === 'dark' ? 'light' : 'dark' })),
@@ -378,6 +384,9 @@ export const useQuestStore = create<QuestStoreState>()(
           preferredDifficulty: normalizedProfile.difficulty,
           preferredLanguage: normalizedProfile.language,
           authModalOpen: false,
+          ...(isDifferentUser || (!normalizedProfile.isGuest && normalizedProfile.welcomeBonusClaimed === false)
+            ? { welcomePopupDismissed: false }
+            : {}),
           leaderboard: state.leaderboard.map((row) => ({
             ...row,
             isCurrentUser: row.uid === normalizedProfile.uid,
@@ -398,6 +407,106 @@ export const useQuestStore = create<QuestStoreState>()(
             : null,
         });
       },
+
+      dismissWelcomePopup: () => set({ welcomePopupDismissed: true }),
+
+      claimWelcomeCredits: async () => {
+        const state = get();
+        if (!state.player || state.player.isGuest || !auth.currentUser) {
+          return {
+            ok: false,
+            error: 'Please sign in with Email or Google to claim your 50 welcome credits.',
+          };
+        }
+        if (state.player.welcomeBonusClaimed === true) {
+          return { ok: false, alreadyClaimed: true, error: 'Welcome bonus already claimed.' };
+        }
+
+        try {
+          const txRes = await claimWelcomeCreditsInFirestore(state.player);
+          let syncedEntry: LeaderboardEntry | null = null;
+          let syncedPlayer: PlayerProfile | null = null;
+          let syncedStampsCount = 0;
+
+          set((latest) => {
+            if (!latest.player || latest.player.uid !== state.player?.uid) {
+              return {};
+            }
+            const updatedPlayer: PlayerProfile = {
+              ...latest.player,
+              xp: txRes.newXp,
+              level: txRes.newLevel,
+              welcomeBonusClaimed: true,
+            };
+            syncedPlayer = updatedPlayer;
+            syncedStampsCount = latest.stamps.length;
+
+            if (updatedPlayer.xp > 0 || latest.stamps.length > 0) {
+              const lbEntry: LeaderboardEntry = {
+                uid: updatedPlayer.uid,
+                username: updatedPlayer.username,
+                avatarUrl: updatedPlayer.avatarUrl,
+                xp: updatedPlayer.xp,
+                level: updatedPlayer.level,
+                stampsCount: latest.stamps.length,
+                mode: updatedPlayer.adventureMode,
+                teamName: updatedPlayer.teamName,
+                isCurrentUser: true,
+              };
+              syncedEntry = lbEntry;
+              const nextBoard = [
+                ...latest.leaderboard.filter((e) => e.uid !== updatedPlayer.uid),
+                lbEntry,
+              ].sort((a, b) => b.xp - a.xp);
+              return {
+                player: updatedPlayer,
+                leaderboard: nextBoard,
+                welcomePopupDismissed: true,
+              };
+            }
+
+            return {
+              player: updatedPlayer,
+              welcomePopupDismissed: true,
+            };
+          });
+
+          if (syncedEntry) {
+            postLeaderboardEntry({ ...(syncedEntry as LeaderboardEntry), isCurrentUser: undefined });
+          }
+          if (syncedPlayer) {
+            void syncStampAndLeaderboardToFirestore(
+              syncedPlayer,
+              null,
+              syncedStampsCount
+            ).catch(() => {});
+          }
+
+          if (txRes.alreadyClaimed) {
+            return { ok: false, alreadyClaimed: true, error: 'Welcome bonus already claimed.' };
+          }
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: formatFirebaseAuthError(err) };
+        }
+      },
+
+      resetLocalUserState: () =>
+        set({
+          player: null,
+          activeView: 'home',
+          postAuthView: null,
+          stamps: [],
+          solvedRiddleIds: [],
+          solvedLogicIds: [],
+          unlockedClues: {},
+          dailyChallenges: INITIAL_DAILY_CHALLENGES,
+          lastTreasureUnlock: null,
+          team: null,
+          leaderboard: [],
+          suspiciousLogs: [],
+          welcomePopupDismissed: false,
+        }),
 
       startGuestSession: (options) => {
         const state = get();
@@ -1163,49 +1272,18 @@ export const useQuestStore = create<QuestStoreState>()(
     }),
     {
       name: 'darjeeling-quest-state-v1',
-      version: 7,
-      migrate: (persistedState: unknown) => {
+      version: 8,
+      migrate: (persistedState: unknown, version: number) => {
+        if (version < 8 && typeof window !== 'undefined') {
+          try {
+            window.localStorage.setItem('dq_force_reset_signout_v8', '1');
+          } catch {
+            // Ignore restricted storage errors
+          }
+        }
         if (!persistedState || typeof persistedState !== 'object') return persistedState;
         const state = persistedState as Record<string, unknown>;
         const player = state.player as Record<string, unknown> | null | undefined;
-        const isLegacyGuest =
-          Boolean(player) &&
-          (player?.isDemo === true ||
-            player?.uid === 'guest-explorer-2026' ||
-            player?.uid === 'demo-explorer-2026' ||
-            player?.email === 'guest@darjeelingquest.app' ||
-            player?.email === 'demo@darjeelingquest.app' ||
-            player?.email === 'demo@ghumfestival.in');
-
-        if (isLegacyGuest) {
-          return {
-            ...state,
-            player: null,
-            preferredDifficulty: 'Hard',
-            locations: DARJEELING_LOCATIONS,
-            stamps: [],
-            solvedRiddleIds: [],
-            solvedLogicIds: [],
-            unlockedClues: {},
-            dailyChallenges: INITIAL_DAILY_CHALLENGES,
-            team: null,
-            leaderboard: [],
-            suspiciousLogs: [],
-          };
-        }
-
-        if (player && typeof player === 'object') {
-          if (player.adventureMode === 'Festival Challenge') {
-            player.adventureMode = 'Expedition Challenge';
-          }
-          player.difficulty = normalizeDifficulty(String(player.difficulty || 'Hard'));
-          delete player.isDemo;
-        }
-
-        const rawStamps = Array.isArray(state.stamps)
-          ? (state.stamps as Array<Record<string, unknown>>).filter((s) => s.method !== 'demo')
-          : [];
-
         const rawLocations = Array.isArray(state.locations)
           ? (state.locations as DestinationLocation[])
           : [];
@@ -1215,15 +1293,6 @@ export const useQuestStore = create<QuestStoreState>()(
         const upgradedLocations = [...normalizedExisting, ...missingDefaults].sort(
           (a, b) => a.order - b.order
         );
-
-        const rawDaily = Array.isArray(state.dailyChallenges)
-          ? (state.dailyChallenges as DailyChallenge[])
-          : INITIAL_DAILY_CHALLENGES;
-        const cleanedDaily = INITIAL_DAILY_CHALLENGES.map((def) => {
-          const prev = rawDaily.find((d) => d?.id === def.id);
-          return prev ? { ...def, completed: Boolean(prev.completed) } : def;
-        });
-
         const persistedDiff = normalizeDifficulty(String(state.preferredDifficulty || 'Hard'));
         const persistedLang: LanguageCode = normalizeLanguage(
           player && typeof player === 'object' && typeof player.language === 'string'
@@ -1234,19 +1303,41 @@ export const useQuestStore = create<QuestStoreState>()(
         );
         const firstLoc = upgradedLocations[0] || DARJEELING_LOCATIONS[0];
 
+        if (version < 8) {
+          return {
+            ...state,
+            player: null,
+            preferredDifficulty: persistedDiff,
+            preferredLanguage: persistedLang,
+            locations: upgradedLocations,
+            activeRiddle: firstLoc ? buildDefaultRiddle(firstLoc, persistedDiff, persistedLang) : null,
+            stamps: [],
+            solvedRiddleIds: [],
+            solvedLogicIds: [],
+            unlockedClues: {},
+            dailyChallenges: INITIAL_DAILY_CHALLENGES,
+            team: null,
+            leaderboard: [],
+            suspiciousLogs: [],
+            lastTreasureUnlock: null,
+          };
+        }
+
         return {
           ...state,
           preferredDifficulty: persistedDiff,
           preferredLanguage: persistedLang,
           locations: upgradedLocations,
           activeRiddle: firstLoc ? buildDefaultRiddle(firstLoc, persistedDiff, persistedLang) : null,
-          stamps: rawStamps,
+          stamps: Array.isArray(state.stamps) ? state.stamps : [],
           solvedLogicIds: Array.isArray(state.solvedLogicIds) ? state.solvedLogicIds : [],
           unlockedClues:
             state.unlockedClues && typeof state.unlockedClues === 'object'
               ? (state.unlockedClues as Record<string, number[]>)
               : {},
-          dailyChallenges: cleanedDaily,
+          dailyChallenges: Array.isArray(state.dailyChallenges)
+            ? (state.dailyChallenges as DailyChallenge[])
+            : INITIAL_DAILY_CHALLENGES,
           leaderboard: [],
           suspiciousLogs: [],
         };

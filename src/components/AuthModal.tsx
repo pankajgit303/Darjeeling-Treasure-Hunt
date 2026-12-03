@@ -123,7 +123,13 @@ export const AuthModal: React.FC = () => {
       // Keep hydrated stamps on transient network error
     }
 
-    const targetView = postAuthView || (hydrated.isAdmin ? 'admin' : 'dashboard');
+    const shouldGoHomeForWelcome =
+      postAuthView !== 'admin' &&
+      !hydrated.isAdmin &&
+      (authTab === 'register' || hydrated.welcomeBonusClaimed === false);
+    const targetView = shouldGoHomeForWelcome
+      ? 'home'
+      : postAuthView || (hydrated.isAdmin ? 'admin' : 'dashboard');
     setPostAuthView(null);
     setActiveView(targetView);
   };

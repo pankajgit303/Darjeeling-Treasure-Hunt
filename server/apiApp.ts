@@ -497,6 +497,17 @@ export function createApiApp(): express.Express {
     res.json({ leaderboard });
   });
 
+  // Reset all persisted users, rankings, teams, claimed checkpoints & logs
+  app.post('/api/admin/reset-users', (_req, res) => {
+    const summary = worldStore.resetAllUsers();
+    res.json({
+      ok: true,
+      ...summary,
+      leaderboard: [],
+      logs: [],
+    });
+  });
+
   // Real Squad / Team Creation & Join by Invite Code
   app.post('/api/teams/create', (req, res) => {
     const { name, username, xp = 0 } = req.body as {

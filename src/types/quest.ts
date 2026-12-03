@@ -163,6 +163,7 @@ export interface PlayerProfile {
   emailVerified?: boolean;
   isAdmin: boolean;
   isGuest?: boolean;
+  welcomeBonusClaimed?: boolean;
   teamId?: string;
   teamName?: string;
 }

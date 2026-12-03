@@ -149,3 +149,36 @@ test('WorldDataStore upgrades legacy default coordinates to exact OSM coordinate
     fs.unlinkSync(tmpPath);
   }
 });
+
+test('WorldDataStore.resetAllUsers clears leaderboard, teams, submissions, and claimed checkpoints while preserving locations and events', () => {
+  const store = new WorldDataStore('/tmp/unused-reset-users-test.json', false);
+  store.upsertLeaderboardEntry({
+    uid: 'user-reset-1',
+    username: 'Tenzing',
+    xp: 240,
+    level: 2,
+    stampsCount: 1,
+    mode: 'Expedition Challenge',
+  });
+  store.createTeam('Mist Walkers', 'Tenzing', 240);
+  store.markClaimedCheckpoint('user-reset-1', 'batasia-loop');
+  store.recordSubmissionLog({
+    username: 'Tenzing',
+    locationName: 'Batasia Loop',
+    reason: 'Test log',
+    speedKmh: 0,
+    status: 'flagged',
+  });
+
+  const summary = store.resetAllUsers();
+  assert.equal(summary.clearedLeaderboard, 1);
+  assert.equal(summary.clearedTeams, 1);
+  assert.equal(summary.clearedSubmissions, 1);
+  assert.equal(summary.clearedClaimedAccounts, 1);
+
+  assert.deepEqual(store.getLeaderboard(), []);
+  assert.deepEqual(store.getSubmissions(), []);
+  assert.equal(store.hasClaimedCheckpoint('user-reset-1', 'batasia-loop'), false);
+  assert.equal(store.getLocations().length, 20);
+  assert.ok(store.getEvents().length >= 3);
+});

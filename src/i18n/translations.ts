@@ -141,6 +141,14 @@ const EN = {
   'home.footerTagline': 'CLOUDSPIRE – DARJEELING — Discover. Decode. Explore.',
   'home.footerRanks': 'Top 10 Ranks',
   'home.footerSignIn': 'Organizer / Explorer Sign In',
+  'home.welcomeBonusEyebrow': 'First-Time Explorer Gift',
+  'home.welcomeBonusTitle': 'Welcome! Claim Your 50 Starter Credits',
+  'home.welcomeBonusDesc':
+    'Tap below to unlock clues right away with a one-time 50-credit welcome bonus.',
+  'home.claim50CreditsBtn': 'Claim 50 Credits',
+  'home.claimingCreditsBtn': 'Claiming...',
+  'home.welcomeBonusClaimedToast': '+50 Credits claimed! Your explorer balance has been updated.',
+  'home.welcomeBonusError': 'Could not claim welcome credits right now. Please try again.',
 
   // AuthModal
   'auth.title': 'Sign In to CLOUDSPIRE – DARJEELING',
@@ -571,6 +579,14 @@ const BN: Record<TranslationKey, string> = {
   'home.footerTagline': 'ক্লাউডস্পায়ার – দার্জিলিং — আবিষ্কার · সমাধান · অন্বেষণ।',
   'home.footerRanks': 'শীর্ষ ১০ তালিকা',
   'home.footerSignIn': 'আয়োজক / অভিযাত্রী সাইন ইন',
+  'home.welcomeBonusEyebrow': 'নতুন অভিযাত্রী উপহার',
+  'home.welcomeBonusTitle': 'স্বাগতম! আপনার ৫০টি স্টার্টার ক্রেডিট নিন',
+  'home.welcomeBonusDesc':
+    'একবারের জন্য ৫০ ক্রেডিট বোনাস নিয়ে এখনই সূত্র খুলতে নিচে ক্লিক করুন।',
+  'home.claim50CreditsBtn': '৫০ ক্রেডিট দাবি করুন',
+  'home.claimingCreditsBtn': 'দাবি করা হচ্ছে...',
+  'home.welcomeBonusClaimedToast': '+৫০ ক্রেডিট যোগ হয়েছে! আপনার ব্যালেন্স আপডেট হয়েছে।',
+  'home.welcomeBonusError': 'এই মুহূর্তে স্বাগতম ক্রেডিট নেওয়া যায়নি। আবার চেষ্টা করুন।',
 
   'auth.title': 'ক্লাউডস্পায়ার – দার্জিলিং-এ সাইন ইন করুন',
   'auth.adminTitle': 'অ্যাডমিন ড্যাশবোর্ড সাইন ইন',
@@ -978,6 +994,14 @@ const HI: Record<TranslationKey, string> = {
   'home.footerTagline': 'क्लाउडस्पायर – दार्जिलिंग — खोजें · सुलझाएं · घूमें।',
   'home.footerRanks': 'शीर्ष 10 रैंक',
   'home.footerSignIn': 'आयोजक / अन्वेषक साइन इन',
+  'home.welcomeBonusEyebrow': 'नए अन्वेषक का उपहार',
+  'home.welcomeBonusTitle': 'स्वागत है! अपने 50 स्टार्टर क्रेडिट पाएं',
+  'home.welcomeBonusDesc':
+    'एक बार के 50-क्रेडिट स्वागत बोनस से तुरंत सुराग खोलने के लिए नीचे क्लिक करें।',
+  'home.claim50CreditsBtn': '50 क्रेडिट पाएं',
+  'home.claimingCreditsBtn': 'क्रेडिट जुड़ रहे हैं...',
+  'home.welcomeBonusClaimedToast': '+50 क्रेडिट मिल गए! आपका बैलेंस अपडेट हो गया है।',
+  'home.welcomeBonusError': 'अभी स्वागत क्रेडिट नहीं मिल सके। कृपया पुनः प्रयास करें।',
 
   'auth.title': 'क्लाउडस्पायर – दार्जिलिंग में साइन इन करें',
   'auth.adminTitle': 'एडमिन डैशबोर्ड साइन इन',
@@ -1385,6 +1409,14 @@ const NE: Record<TranslationKey, string> = {
   'home.footerTagline': 'क्लाउडस्पायर – दार्जिलिङ — खोज्नुहोस् · फुकाउनुहोस् · घुम्नुहोस्।',
   'home.footerRanks': 'शीर्ष १० तालिका',
   'home.footerSignIn': 'आयोजक / अन्वेषक साइन इन',
+  'home.welcomeBonusEyebrow': 'नयाँ अन्वेषक उपहार',
+  'home.welcomeBonusTitle': 'स्वागत छ! आफ्नो ५० स्टार्टर क्रेडिट दाबी गर्नुहोस्',
+  'home.welcomeBonusDesc':
+    'एक पटकको ५० क्रेडिट स्वागत बोनस लिएर तुरुन्तै सुराग खोल्न तल ट्याप गर्नुहोस्।',
+  'home.claim50CreditsBtn': '५० क्रेडिट दाबी गर्नुहोस्',
+  'home.claimingCreditsBtn': 'दाबी हुँदैछ...',
+  'home.welcomeBonusClaimedToast': '+५० क्रेडिट प्राप्त भयो! तपाईंको ब्यालेन्स अद्यावधिक गरिएको छ।',
+  'home.welcomeBonusError': 'अहिले स्वागत क्रेडिट दाबी गर्न सकिएन। कृपया फेरि प्रयास गर्नुहोस्।',
 
   'auth.title': 'क्लाउडस्पायर – दार्जिलिङमा साइन इन गर्नुहोस्',
   'auth.adminTitle': 'एडमिन ड्यासबोर्ड साइन इन',
