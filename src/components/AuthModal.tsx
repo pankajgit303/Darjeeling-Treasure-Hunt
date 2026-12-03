@@ -5,6 +5,7 @@ import {
   KeyRound,
   Mail,
   Upload,
+  User,
   X,
 } from 'lucide-react';
 import {
@@ -17,6 +18,7 @@ import {
   sendPasswordReset,
   signInWithEmailCredentials,
   signInWithGooglePopup,
+  signOutFirebase,
   syncUserProfileToFirestore,
   uploadPlayerAvatar,
   warmUpGooglePopupResolver,
@@ -30,6 +32,7 @@ export const AuthModal: React.FC = () => {
     setAuthModalOpen,
     setAuthFlowInProgress,
     setAuthenticatedPlayer,
+    startGuestSession,
     setStamps,
     locations,
     setActiveView,
@@ -125,6 +128,20 @@ export const AuthModal: React.FC = () => {
       setAuthFlowInProgress(false);
       setLoading(false);
     }
+  };
+
+  const handleGuestLogin = async () => {
+    setError(null);
+    setNotice(null);
+    void signOutFirebase().catch(() => {});
+    startGuestSession({
+      username: username.trim() || undefined,
+      adventureMode: mode,
+      difficulty,
+    });
+    const targetView = postAuthView && postAuthView !== 'admin' ? postAuthView : 'quest';
+    setPostAuthView(null);
+    setActiveView(targetView);
   };
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
@@ -290,6 +307,18 @@ export const AuthModal: React.FC = () => {
             </svg>
             <span>{loading ? 'Connecting to Google...' : 'Continue with Google'}</span>
           </button>
+
+          {postAuthView !== 'admin' && (
+            <button
+              type="button"
+              disabled={loading}
+              onClick={() => void handleGuestLogin()}
+              className="w-full py-2.5 px-4 rounded-xl border border-[#FFB800]/50 bg-[#FFB800]/12 text-[#102E2A] dark:text-[#FFB800] text-sm font-semibold flex items-center justify-center gap-2 hover:bg-[#FFB800]/20 transition-colors disabled:opacity-60"
+            >
+              <User className="w-4 h-4 shrink-0" />
+              <span>Continue as Guest (No Sign-In Required)</span>
+            </button>
+          )}
 
           <div className="relative flex items-center justify-center text-[11px] uppercase tracking-wider text-[#030712]/50 dark:text-[#F5F1E8]/50">
             <span className="h-px flex-1 bg-[#102E2A]/15 dark:bg-white/10" />

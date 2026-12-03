@@ -162,6 +162,7 @@ export interface PlayerProfile {
   language: LanguageCode;
   emailVerified?: boolean;
   isAdmin: boolean;
+  isGuest?: boolean;
   teamId?: string;
   teamName?: string;
 }

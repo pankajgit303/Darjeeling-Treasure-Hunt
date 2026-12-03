@@ -207,7 +207,7 @@ export function formatFirebaseAuthError(err: unknown): string {
       typeof window !== 'undefined' && window.location?.hostname
         ? window.location.hostname
         : 'this domain';
-    return `Domain "${host}" is not authorized for Firebase Authentication yet. Complete AI Studio Firebase setup or add "${host}" under Firebase Console → Authentication → Settings → Authorized domains.`;
+    return `Domain "${host}" is not authorized for Firebase Authentication yet. Add "${host}" under Firebase Console → Authentication → Settings → Authorized domains, or click "Continue as Guest" below to play immediately.`;
   }
   if (raw.includes('auth/invalid-api-key') || raw.includes('auth/app-not-authorized')) {
     return 'Firebase Authentication app configuration error. Verify your Firebase project API key and authorized web app settings.';
@@ -334,6 +334,13 @@ export async function uploadPlayerAvatar(uid: string, file: File): Promise<strin
   }
 
   const { blob, dataUrl } = await compressAvatarFile(file);
+
+  if (!auth.currentUser) {
+    if (dataUrl && dataUrl.length <= AVATAR_MAX_LENGTH) {
+      return dataUrl;
+    }
+    throw new Error('Avatar image could not be compressed within size limits.');
+  }
 
   try {
     const uploadTarget = blob || file;

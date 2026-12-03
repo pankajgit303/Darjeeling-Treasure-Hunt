@@ -35,7 +35,7 @@ import {
   TeamInfo,
   ThemeMode,
 } from '../types/quest';
-import { calculateLevelFromXp, normalizeDifficulty } from '../utils/questLogic';
+import { calculateLevelFromXp, generatePassportId, normalizeDifficulty } from '../utils/questLogic';
 
 export interface TreasureUnlockPayload {
   location: DestinationLocation;
@@ -95,6 +95,11 @@ interface QuestStoreState {
   refreshSuspiciousLogs: () => Promise<void>;
 
   setAuthenticatedPlayer: (profile: PlayerProfile) => void;
+  startGuestSession: (options?: {
+    username?: string;
+    adventureMode?: AdventureMode;
+    difficulty?: DifficultyLevel;
+  }) => PlayerProfile;
   setStamps: (stamps: PassportStamp[]) => void;
   setLeaderboard: (leaderboard: LeaderboardEntry[]) => void;
   setSuspiciousLogs: (logs: SuspiciousSubmissionLog[]) => void;
@@ -335,6 +340,38 @@ export const useQuestStore = create<QuestStoreState>()(
         });
       },
 
+      startGuestSession: (options) => {
+        const state = get();
+        const guestUid =
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? `guest-${crypto.randomUUID().slice(0, 12)}`
+            : `guest-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+        const cleanName = (options?.username || '').trim().slice(0, 48) || 'Guest Explorer';
+        const safeMode: AdventureMode = options?.adventureMode || 'Expedition Challenge';
+        const safeDiff: DifficultyLevel = normalizeDifficulty(
+          options?.difficulty || state.preferredDifficulty || 'Hard'
+        );
+        const safeLang: LanguageCode = state.preferredLanguage || 'en';
+        const guestProfile: PlayerProfile = {
+          uid: guestUid,
+          username: cleanName,
+          email: '',
+          avatarUrl: '',
+          passportId: generatePassportId(guestUid),
+          xp: 0,
+          level: 1,
+          streakDays: 1,
+          adventureMode: safeMode,
+          difficulty: safeDiff,
+          language: safeLang,
+          emailVerified: false,
+          isAdmin: false,
+          isGuest: true,
+        };
+        get().setAuthenticatedPlayer(guestProfile);
+        return guestProfile;
+      },
+
       setStamps: (stamps) => set({ stamps }),
       setLeaderboard: (leaderboard) => set({ leaderboard }),
       setSuspiciousLogs: (suspiciousLogs) => set({ suspiciousLogs }),
@@ -402,12 +439,14 @@ export const useQuestStore = create<QuestStoreState>()(
 
         set({ player: updatedPlayer, leaderboard: updatedLeaderboard });
 
-        void updateFirebaseDisplayName(cleanName);
-        void syncUserProfileToFirestore(updatedPlayer, {
-          preferIncomingSettings: true,
-          overwriteIdentity: true,
-        }).catch(() => {});
-        void syncStampAndLeaderboardToFirestore(updatedPlayer, null, state.stamps.length).catch(() => {});
+        if (!updatedPlayer.isGuest) {
+          void updateFirebaseDisplayName(cleanName);
+          void syncUserProfileToFirestore(updatedPlayer, {
+            preferIncomingSettings: true,
+            overwriteIdentity: true,
+          }).catch(() => {});
+          void syncStampAndLeaderboardToFirestore(updatedPlayer, null, state.stamps.length).catch(() => {});
+        }
         postLeaderboardEntry({
           uid: updatedPlayer.uid,
           username: updatedPlayer.username,

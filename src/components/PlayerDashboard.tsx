@@ -46,6 +46,7 @@ export const PlayerDashboard: React.FC = () => {
     setPostAuthView,
     setAuthModalOpen,
     setAuthenticatedPlayer,
+    startGuestSession,
     selectLocation,
     updateUsernameAndAvatar,
     updateAdventureSettings,
@@ -93,6 +94,15 @@ export const PlayerDashboard: React.FC = () => {
             className="px-6 py-2.5 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-sm hover:bg-[#e5a600] transition-colors"
           >
             Sign In with Email or Google
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              startGuestSession();
+            }}
+            className="px-6 py-2.5 rounded-xl border border-[#FFB800]/50 bg-[#FFB800]/12 text-[#102E2A] dark:text-[#FFB800] font-bold text-sm hover:bg-[#FFB800]/20 transition-colors"
+          >
+            Continue as Guest
           </button>
         </div>
       </section>
@@ -187,7 +197,28 @@ export const PlayerDashboard: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-      {player.emailVerified === false && (
+      {player.isGuest ? (
+        <div className="rounded-xl border border-[#FFB800]/35 bg-[#FFB800]/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="space-y-0.5">
+            <p className="font-semibold text-[#102E2A] dark:text-[#FFB800]">
+              Guest Explorer Mode Active
+            </p>
+            <p className="text-[#030712]/75 dark:text-[#F5F1E8]/75">
+              Your mysteries, credits, profile photo, and badges are saved locally in this browser. Sign in with Google or Email anytime to sync across devices.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setPostAuthView('dashboard');
+              setAuthModalOpen(true);
+            }}
+            className="px-3.5 py-1.5 rounded-lg bg-[#FFB800] text-[#030712] font-bold hover:bg-[#e5a600] shrink-0"
+          >
+            Sign In / Switch Account
+          </button>
+        </div>
+      ) : player.emailVerified === false && player.email ? (
         <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
           <div className="space-y-0.5">
             <p className="font-semibold text-amber-700 dark:text-[#FFB800]">
@@ -215,7 +246,7 @@ export const PlayerDashboard: React.FC = () => {
             </button>
           </div>
         </div>
-      )}
+      ) : null}
 
       {/* Top Bento Row: Profile + Credits/Progress + Standing */}
       <div className="grid lg:grid-cols-12 gap-5">

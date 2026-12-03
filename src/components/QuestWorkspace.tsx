@@ -24,6 +24,7 @@ export const QuestWorkspace: React.FC<QuestWorkspaceProps> = ({
     solvedRiddleIds,
     setPostAuthView,
     setAuthModalOpen,
+    startGuestSession,
   } = useQuestStore();
   const safeLocations = locations.length > 0 ? locations : DARJEELING_LOCATIONS;
   const unlockedIds = new Set(stamps.map((s) => s.locationId));
@@ -44,16 +45,27 @@ export const QuestWorkspace: React.FC<QuestWorkspaceProps> = ({
           CLOUDSPIRE – DARJEELING uses live GPS tracking, 100m geofence photo verification, and
           real AI riddles. Sign in to solve mysteries in any order and earn verified credits.
         </p>
-        <button
-          type="button"
-          onClick={() => {
-            setPostAuthView('quest');
-            setAuthModalOpen(true);
-          }}
-          className="px-6 py-2.5 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-sm hover:bg-[#e5a600] transition-colors"
-        >
-          Sign In with Email or Google
-        </button>
+        <div className="flex flex-wrap justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setPostAuthView('quest');
+              setAuthModalOpen(true);
+            }}
+            className="px-6 py-2.5 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-sm hover:bg-[#e5a600] transition-colors"
+          >
+            Sign In with Email or Google
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              startGuestSession();
+            }}
+            className="px-6 py-2.5 rounded-xl border border-[#FFB800]/50 bg-[#FFB800]/12 text-[#102E2A] dark:text-[#FFB800] font-bold text-sm hover:bg-[#FFB800]/20 transition-colors"
+          >
+            Continue as Guest
+          </button>
+        </div>
       </section>
     );
   }

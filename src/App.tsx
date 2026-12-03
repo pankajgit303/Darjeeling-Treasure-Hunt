@@ -139,7 +139,9 @@ export default function App() {
     const unsub = onAuthStateChanged(auth, (fbUser) => {
       const store = useQuestStore.getState();
       if (!fbUser) {
-        store.logoutPlayer();
+        if (!store.player?.isGuest) {
+          store.logoutPlayer();
+        }
         store.setAuthReady(true);
         return;
       }

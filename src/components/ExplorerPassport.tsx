@@ -15,7 +15,7 @@ import { computeCompletionPercent } from '../utils/questLogic';
 import { DigitalBadgeEmblem, DigitalBadgeModal } from './DigitalBadgeEmblem';
 
 export const ExplorerPassport: React.FC = () => {
-  const { player, locations, stamps, selectLocation, setActiveView, setPostAuthView, setAuthModalOpen } = useQuestStore();
+  const { player, locations, stamps, selectLocation, setActiveView, setPostAuthView, setAuthModalOpen, startGuestSession } = useQuestStore();
   const stampMap = new Map(stamps.map((s) => [s.locationId, s]));
   const completionPct = computeCompletionPercent(stamps.length, locations.length);
 
@@ -50,16 +50,27 @@ export const ExplorerPassport: React.FC = () => {
         <p className="text-sm text-[#030712]/75 dark:text-[#F5F1E8]/75 max-w-md mx-auto">
           Sign in with Google or Email & Password to track your 6 milestone badges, verified mystery stamps, and final 20/20 Completion Certificate.
         </p>
-        <button
-          type="button"
-          onClick={() => {
-            setPostAuthView('passport');
-            setAuthModalOpen(true);
-          }}
-          className="px-6 py-2.5 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-sm hover:bg-[#e5a600] transition-colors"
-        >
-          Sign In with Email or Google
-        </button>
+        <div className="flex flex-wrap justify-center gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setPostAuthView('passport');
+              setAuthModalOpen(true);
+            }}
+            className="px-6 py-2.5 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-sm hover:bg-[#e5a600] transition-colors"
+          >
+            Sign In with Email or Google
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              startGuestSession();
+            }}
+            className="px-6 py-2.5 rounded-xl border border-[#FFB800]/50 bg-[#FFB800]/12 text-[#102E2A] dark:text-[#FFB800] font-bold text-sm hover:bg-[#FFB800]/20 transition-colors"
+          >
+            Continue as Guest
+          </button>
+        </div>
       </section>
     );
   }

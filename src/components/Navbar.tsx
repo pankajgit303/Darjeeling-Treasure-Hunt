@@ -51,6 +51,7 @@ export const Navbar: React.FC = () => {
     updateAdventureSettings,
     setAuthModalOpen,
     setPostAuthView,
+    startGuestSession,
     logoutPlayer,
   } = useQuestStore();
 
@@ -243,6 +244,19 @@ export const Navbar: React.FC = () => {
                     >
                       <UserCheck className="w-4 h-4 text-[#10B981]" />
                       <span>Explorer Sign In</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setSignInMenuOpen(false);
+                        startGuestSession();
+                        handleNav('quest');
+                      }}
+                      className="w-full px-3.5 py-2.5 text-left text-xs sm:text-sm font-semibold flex items-center gap-2.5 text-[#FFB800] hover:bg-[#FFB800]/10 transition-colors"
+                    >
+                      <User className="w-4 h-4 text-[#FFB800]" />
+                      <span>Continue as Guest</span>
                     </button>
                     <button
                       type="button"
@@ -452,6 +466,20 @@ export const Navbar: React.FC = () => {
                   </button>
                 )}
 
+                {player?.isGuest && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSettingsModalOpen(false);
+                      setAuthModalOpen(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FFB800]/15 text-[#FFB800] font-semibold hover:bg-[#FFB800]/25"
+                  >
+                    <UserCheck className="w-3.5 h-3.5" />
+                    <span>Sign In with Google / Email</span>
+                  </button>
+                )}
+
                 {player ? (
                   <button
                     type="button"
@@ -459,7 +487,7 @@ export const Navbar: React.FC = () => {
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-red-500/15 text-red-500 font-semibold hover:bg-red-500/25 ml-auto"
                   >
                     <LogOut className="w-3.5 h-3.5" />
-                    <span>Sign Out</span>
+                    <span>{player.isGuest ? 'Exit Guest Mode' : 'Sign Out'}</span>
                   </button>
                 ) : (
                   <button
