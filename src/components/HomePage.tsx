@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import {
   ArrowRight,
   Award,
@@ -31,12 +31,7 @@ export const HomePage: React.FC = () => {
 
   const unlockedIds = new Set(stamps.map((s) => s.locationId));
 
-  const [statStep, setStatStep] = useState(0);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => setStatStep(1), 150);
-    return () => window.clearTimeout(timer);
-  }, []);
+  const customCount = Math.max(0, locations.length - 9);
 
   const handleStartAdventure = () => {
     if (player) {
@@ -128,20 +123,35 @@ export const HomePage: React.FC = () => {
             {/* Key Live Expedition Metrics */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-6 border-t border-white/15">
               {[
-                { label: 'Heritage Checkpoints', value: statStep ? `${locations.length} Sites` : '0' },
+                {
+                  label:
+                    customCount > 0
+                      ? `Checkpoints · +${customCount} Custom`
+                      : 'Heritage Checkpoints',
+                  value: `${locations.length} Sites`,
+                  live: true,
+                },
                 {
                   label: liveConditions ? `Live · ${liveConditions.conditionLabel}` : 'Summit Altitude',
-                  value: liveConditions ? `${liveConditions.temperatureC}°C` : statStep ? '2,590 m' : '0 m',
+                  value: liveConditions ? `${liveConditions.temperatureC}°C` : '2,590 m',
+                  live: false,
                 },
-                { label: 'EN · বাংলা · हिं · ने', value: '4 Languages' },
+                { label: 'EN · বাংলা · हिं · ने', value: '4 Languages', live: false },
                 {
                   label: 'Sunrise (IST)',
                   value: liveConditions ? liveConditions.sunriseLocal : '05:55',
+                  live: false,
                 },
               ].map((stat) => (
                 <div key={stat.label} className="min-w-0">
-                  <p className="font-mono-tabular text-lg sm:text-xl font-bold text-[#FFB800] whitespace-nowrap">
-                    {stat.value}
+                  <p className="font-mono-tabular text-lg sm:text-xl font-bold text-[#FFB800] whitespace-nowrap inline-flex items-center gap-2">
+                    <span>{stat.value}</span>
+                    {stat.live && (
+                      <span
+                        className="w-2 h-2 rounded-full bg-[#10B981] animate-pulse shrink-0"
+                        aria-hidden="true"
+                      />
+                    )}
                   </p>
                   <p className="text-xs text-[#F5F1E8]/75 mt-0.5 truncate">{stat.label}</p>
                 </div>

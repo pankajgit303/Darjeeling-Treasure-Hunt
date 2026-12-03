@@ -22,6 +22,8 @@ import {
   auth,
   buildProfileFromFirebaseUser,
   fetchUserProgressFromFirestore,
+  seedDefaultLocationsIfEmptyInFirestore,
+  subscribeLocationsFromFirestore,
   syncUserProfileToFirestore,
 } from './lib/firebase';
 import { useQuestStore } from './store/questStore';
@@ -76,6 +78,7 @@ export default function App() {
     setAuthenticatedPlayer,
     setStamps,
     hydrateWorldData,
+    setLocationsFromLiveSync,
   } = useQuestStore();
 
   const [quotaExceeded, setQuotaExceeded] = useState(
@@ -105,6 +108,19 @@ export default function App() {
   useEffect(() => {
     void hydrateWorldData();
   }, [hydrateWorldData]);
+
+  // Subscribe to real-time Firestore checkpoint additions, edits, clears & resets
+  useEffect(() => {
+    const unsub = subscribeLocationsFromFirestore((liveLocations) => {
+      setLocationsFromLiveSync(liveLocations);
+      void fetch('/api/locations/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ locations: liveLocations }),
+      }).catch(() => {});
+    });
+    return () => unsub();
+  }, [setLocationsFromLiveSync]);
 
   // Apply light/dark class on <html>
   useEffect(() => {
@@ -142,6 +158,9 @@ export default function App() {
       void syncUserProfileToFirestore(baseProfile)
         .then(async (hydrated) => {
           setAuthenticatedPlayer(hydrated);
+          if (hydrated.isAdmin) {
+            void seedDefaultLocationsIfEmptyInFirestore(useQuestStore.getState().locations).catch(() => {});
+          }
           const locs = useQuestStore.getState().locations;
           const stamps = await fetchUserProgressFromFirestore(fbUser.uid, locs);
           if (stamps.length > 0) {

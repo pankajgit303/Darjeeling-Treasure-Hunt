@@ -92,8 +92,8 @@ export function buildServerLocationTarget(loc: DestinationLocation): ServerLocat
 
 export function createInitialWorldState(): PersistedWorldState {
   return {
-    locations: DARJEELING_LOCATIONS,
-    events: INITIAL_EVENTS,
+    locations: [...DARJEELING_LOCATIONS],
+    events: [...INITIAL_EVENTS],
     leaderboard: [],
     teams: [],
     submissions: [],
@@ -123,10 +123,10 @@ export class WorldDataStore {
         return {
           locations: Array.isArray(parsed.locations) && parsed.locations.length > 0
             ? parsed.locations
-            : DARJEELING_LOCATIONS,
+            : [...DARJEELING_LOCATIONS],
           events: Array.isArray(parsed.events) && parsed.events.length > 0
             ? parsed.events
-            : INITIAL_EVENTS,
+            : [...INITIAL_EVENTS],
           leaderboard: Array.isArray(parsed.leaderboard) ? parsed.leaderboard : [],
           teams: Array.isArray(parsed.teams) ? parsed.teams : [],
           submissions: Array.isArray(parsed.submissions) ? parsed.submissions : [],
@@ -178,6 +178,22 @@ export class WorldDataStore {
   resetLocationsToDefaults(): DestinationLocation[] {
     this.state.locations = [...DARJEELING_LOCATIONS];
     this.save();
+    return this.state.locations;
+  }
+
+  clearCustomLocations(): DestinationLocation[] {
+    const defaultIds = new Set(DARJEELING_LOCATIONS.map((d) => d.id));
+    const retained = this.state.locations.filter((l) => defaultIds.has(l.id));
+    this.state.locations = retained.length > 0 ? retained : [...DARJEELING_LOCATIONS];
+    this.save();
+    return this.state.locations;
+  }
+
+  replaceLocations(locs: DestinationLocation[]): DestinationLocation[] {
+    if (Array.isArray(locs) && locs.length > 0) {
+      this.state.locations = [...locs].sort((a, b) => a.order - b.order);
+      this.save();
+    }
     return this.state.locations;
   }
 

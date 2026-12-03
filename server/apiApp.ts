@@ -211,6 +211,27 @@ export function createApiApp(): express.Express {
     res.json({ locations });
   });
 
+  app.post('/api/locations/clear-custom', (_req, res) => {
+    const locations = worldStore.clearCustomLocations();
+    res.json({ locations });
+  });
+
+  app.post('/api/locations/sync', (req, res) => {
+    const body = req.body as { locations?: DestinationLocation[] } | undefined;
+    const incoming = body?.locations;
+    if (!Array.isArray(incoming) || incoming.length === 0) {
+      res.status(400).json({ error: 'Non-empty locations array is required.' });
+      return;
+    }
+    const valid = incoming.filter((l) => Boolean(l && l.id && l.name && l.coords));
+    if (valid.length === 0) {
+      res.status(400).json({ error: 'No valid locations provided.' });
+      return;
+    }
+    const locations = worldStore.replaceLocations(valid);
+    res.json({ locations });
+  });
+
   // Persistent Trail Events
   app.get('/api/events', (_req, res) => {
     res.json({ events: worldStore.getEvents() });

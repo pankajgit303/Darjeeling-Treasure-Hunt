@@ -6,8 +6,10 @@ import {
   INITIAL_EVENTS,
 } from '../data/darjeelingLocations';
 import {
+  clearCustomLocationsInFirestore,
   deleteEventFromFirestore,
   deleteLocationFromFirestore,
+  resetLocationsInFirestore,
   syncEventToFirestore,
   syncLocationToFirestore,
   syncStampAndLeaderboardToFirestore,
@@ -58,6 +60,7 @@ interface QuestStoreState {
   preferredDifficulty: DifficultyLevel;
   preferredLanguage: LanguageCode;
   locations: DestinationLocation[];
+  locationsLiveSynced: boolean;
   selectedLocationId: string;
   activeRiddle: ActiveRiddleState | null;
   solvedRiddleIds: string[];
@@ -109,9 +112,11 @@ interface QuestStoreState {
   completeDailyChallenge: (targetType: DailyChallenge['targetType']) => void;
   saveOfflineClues: () => void;
 
-  // Admin actions
+  // Admin & live sync actions
+  setLocationsFromLiveSync: (locations: DestinationLocation[]) => void;
   addOrUpdateLocation: (loc: DestinationLocation) => void;
   deleteLocation: (locationId: string) => void;
+  clearCustomLocations: () => void;
   resetLocationsToDefaults: () => void;
   toggleEventActive: (eventId: string) => void;
   addFestivalEvent: (event: FestivalEvent) => void;
@@ -156,6 +161,7 @@ export const useQuestStore = create<QuestStoreState>()(
       preferredDifficulty: 'Explorer',
       preferredLanguage: 'en',
       locations: DARJEELING_LOCATIONS,
+      locationsLiveSynced: false,
       selectedLocationId: DARJEELING_LOCATIONS[1].id,
       activeRiddle: buildDefaultRiddle(DARJEELING_LOCATIONS[1], 'Explorer', 'en'),
       solvedRiddleIds: [],
@@ -194,7 +200,7 @@ export const useQuestStore = create<QuestStoreState>()(
         const patch: Partial<QuestStoreState> = {};
 
         const locRes = results[0].status === 'fulfilled' ? (results[0].value as { locations?: DestinationLocation[] } | null) : null;
-        if (locRes?.locations && locRes.locations.length > 0) {
+        if (locRes?.locations && locRes.locations.length > 0 && !get().locationsLiveSynced) {
           patch.locations = locRes.locations;
           const currentSelected = get().selectedLocationId;
           if (!locRes.locations.some((l) => l.id === currentSelected)) {
@@ -549,53 +555,135 @@ export const useQuestStore = create<QuestStoreState>()(
 
       saveOfflineClues: () => set({ offlineCluesSaved: true }),
 
+      setLocationsFromLiveSync: (liveLocations) => {
+        if (!Array.isArray(liveLocations) || liveLocations.length === 0) return;
+        const sorted = [...liveLocations].sort((a, b) => a.order - b.order);
+        set((state) => {
+          const nextSelectedId = sorted.some((l) => l.id === state.selectedLocationId)
+            ? state.selectedLocationId
+            : sorted[0].id;
+          const selectedLoc = sorted.find((l) => l.id === nextSelectedId) || sorted[0];
+          const diff = state.player?.difficulty || state.preferredDifficulty || 'Explorer';
+          const lang = state.player?.language || state.preferredLanguage || 'en';
+          const shouldRebuildRiddle =
+            !state.activeRiddle ||
+            state.activeRiddle.locationId !== nextSelectedId ||
+            !state.activeRiddle.isAiGenerated;
+          return {
+            locations: sorted,
+            locationsLiveSynced: true,
+            selectedLocationId: nextSelectedId,
+            activeRiddle: shouldRebuildRiddle
+              ? buildDefaultRiddle(selectedLoc, diff, lang)
+              : state.activeRiddle,
+          };
+        });
+      },
+
       addOrUpdateLocation: (loc) => {
+        let nextLocations: DestinationLocation[] = [];
         set((state) => {
           const exists = state.locations.some((l) => l.id === loc.id);
-          const nextLocations = exists
+          nextLocations = exists
             ? state.locations.map((l) => (l.id === loc.id ? loc : l))
             : [...state.locations, loc];
-          return { locations: nextLocations };
+          nextLocations = [...nextLocations].sort((a, b) => a.order - b.order);
+          const diff = state.player?.difficulty || state.preferredDifficulty || 'Explorer';
+          const lang = state.player?.language || state.preferredLanguage || 'en';
+          const shouldRefreshRiddle =
+            state.selectedLocationId === loc.id &&
+            (!state.activeRiddle || !state.activeRiddle.isAiGenerated);
+          return {
+            locations: nextLocations,
+            activeRiddle: shouldRefreshRiddle
+              ? buildDefaultRiddle(loc, diff, lang)
+              : state.activeRiddle,
+          };
         });
 
         void fetch('/api/locations', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(loc),
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data: { locations?: DestinationLocation[] } | null) => {
-            if (data?.locations) set({ locations: data.locations });
-          })
-          .catch(() => {});
-        void syncLocationToFirestore(loc).catch(() => {});
+        }).catch(() => {});
+        void syncLocationToFirestore(loc, nextLocations).catch(() => {});
       },
 
       deleteLocation: (locationId) => {
-        set((state) => ({
-          locations: state.locations.filter((l) => l.id !== locationId),
-        }));
+        let remainingLocations: DestinationLocation[] = [];
+        set((state) => {
+          remainingLocations = state.locations.filter((l) => l.id !== locationId);
+          const nextSelectedId = remainingLocations.some((l) => l.id === state.selectedLocationId)
+            ? state.selectedLocationId
+            : remainingLocations[0]?.id || '';
+          const nextLoc = remainingLocations.find((l) => l.id === nextSelectedId);
+          const diff = state.player?.difficulty || state.preferredDifficulty || 'Explorer';
+          const lang = state.player?.language || state.preferredLanguage || 'en';
+          return {
+            locations: remainingLocations,
+            selectedLocationId: nextSelectedId,
+            activeRiddle:
+              state.selectedLocationId === locationId && nextLoc
+                ? buildDefaultRiddle(nextLoc, diff, lang)
+                : state.activeRiddle,
+          };
+        });
         void fetch(`/api/locations/${encodeURIComponent(locationId)}`, {
           method: 'DELETE',
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data: { locations?: DestinationLocation[] } | null) => {
-            if (data?.locations) set({ locations: data.locations });
-          })
-          .catch(() => {});
-        void deleteLocationFromFirestore(locationId).catch(() => {});
+        }).catch(() => {});
+        void deleteLocationFromFirestore(locationId, remainingLocations).catch(() => {});
+      },
+
+      clearCustomLocations: () => {
+        const defaultIds = new Set(DARJEELING_LOCATIONS.map((d) => d.id));
+        set((state) => {
+          const retained = state.locations.filter((l) => defaultIds.has(l.id));
+          const nextLocations = retained.length > 0 ? retained : [...DARJEELING_LOCATIONS];
+          const nextSelectedId = nextLocations.some((l) => l.id === state.selectedLocationId)
+            ? state.selectedLocationId
+            : nextLocations[0].id;
+          const nextLoc = nextLocations.find((l) => l.id === nextSelectedId) || nextLocations[0];
+          const diff = state.player?.difficulty || state.preferredDifficulty || 'Explorer';
+          const lang = state.player?.language || state.preferredLanguage || 'en';
+          const selectionChanged = nextSelectedId !== state.selectedLocationId;
+          return {
+            locations: nextLocations,
+            selectedLocationId: nextSelectedId,
+            activeRiddle: selectionChanged
+              ? buildDefaultRiddle(nextLoc, diff, lang)
+              : state.activeRiddle,
+          };
+        });
+        void fetch('/api/locations/clear-custom', {
+          method: 'POST',
+        }).catch(() => {});
+        void clearCustomLocationsInFirestore(DARJEELING_LOCATIONS).catch(() => {});
       },
 
       resetLocationsToDefaults: () => {
-        set({ locations: DARJEELING_LOCATIONS });
+        set((state) => {
+          const nextLocations = [...DARJEELING_LOCATIONS];
+          const nextSelectedId = nextLocations.some((l) => l.id === state.selectedLocationId)
+            ? state.selectedLocationId
+            : nextLocations[0].id;
+          const nextLoc = nextLocations.find((l) => l.id === nextSelectedId) || nextLocations[0];
+          const diff = state.player?.difficulty || state.preferredDifficulty || 'Explorer';
+          const lang = state.player?.language || state.preferredLanguage || 'en';
+          return {
+            locations: nextLocations,
+            selectedLocationId: nextSelectedId,
+            activeRiddle:
+              !state.activeRiddle ||
+              state.activeRiddle.locationId !== nextSelectedId ||
+              !state.activeRiddle.isAiGenerated
+                ? buildDefaultRiddle(nextLoc, diff, lang)
+                : state.activeRiddle,
+          };
+        });
         void fetch('/api/locations/reset', {
           method: 'POST',
-        })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((data: { locations?: DestinationLocation[] } | null) => {
-            if (data?.locations) set({ locations: data.locations });
-          })
-          .catch(() => {});
+        }).catch(() => {});
+        void resetLocationsInFirestore(DARJEELING_LOCATIONS).catch(() => {});
       },
 
       toggleEventActive: (eventId) => {

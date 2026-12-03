@@ -20,6 +20,7 @@ import {
   getDocs,
   getFirestore,
   limit,
+  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
@@ -27,9 +28,11 @@ import {
   Timestamp,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 import { getDownloadURL, getStorage, ref, uploadBytes } from 'firebase/storage';
 import firebaseConfig from '../../firebase-applet-config.json';
+import { DARJEELING_LOCATIONS } from '../data/darjeelingLocations';
 import {
   AdventureMode,
   DestinationLocation,
@@ -509,39 +512,302 @@ export async function fetchLeaderboardFromFirestore(): Promise<LeaderboardEntry[
   }
 }
 
-export async function syncLocationToFirestore(loc: DestinationLocation): Promise<void> {
+const VALID_ARTWORK_VARIANTS: ReadonlySet<DestinationLocation['artworkVariant']> = new Set([
+  'station',
+  'batasia',
+  'monastery',
+  'tiger_hill',
+  'chowrasta',
+  'tea_estate',
+  'museum',
+  'pagoda',
+  'rock_garden',
+]);
+
+function normalizeFirestoreLocationId(rawId: string): string {
+  const cleaned = rawId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  return cleaned || `site_${Date.now()}`;
+}
+
+function buildFirestoreLocationPayload(loc: DestinationLocation) {
+  const safeId = normalizeFirestoreLocationId(loc.id);
+  const rawName = (loc.name || '').trim().slice(0, 120);
+  const safeName = rawName.length >= 2 ? rawName : 'Mystery Site';
+  const safeDiff: DifficultyLevel =
+    loc.difficulty === 'Beginner' || loc.difficulty === 'Explorer' || loc.difficulty === 'Legendary'
+      ? loc.difficulty
+      : 'Explorer';
+  const safeVariant: DestinationLocation['artworkVariant'] = VALID_ARTWORK_VARIANTS.has(
+    loc.artworkVariant
+  )
+    ? loc.artworkVariant
+    : 'station';
+  const rawStamp = (loc.stampCode || '').trim().slice(0, 64);
+  const safeStamp = rawStamp.length >= 2 ? rawStamp : 'DQ-STAMP';
+  const rawQr = (loc.qrSecretToken || '').trim().slice(0, 64);
+  const safeQr = rawQr.length >= 2 ? rawQr : 'DQ-QR';
+
+  return {
+    id: safeId,
+    order: Math.min(500, Math.max(1, Math.round(Number(loc.order) || 1))),
+    name: safeName,
+    subtitle: (loc.subtitle || 'Curated Heritage Mystery').slice(0, 200),
+    lat: Math.max(-90, Math.min(90, Number(loc.coords.lat) || 27.036)),
+    lng: Math.max(-180, Math.min(180, Number(loc.coords.lng) || 88.2627)),
+    elevationMeters: Math.min(9000, Math.max(0, Math.round(Number(loc.elevationMeters) || 2100))),
+    checkpointRadiusMeters: Math.min(
+      10000,
+      Math.max(20, Math.round(Number(loc.checkpointRadiusMeters) || 220))
+    ),
+    difficulty: safeDiff,
+    xpReward: Math.min(5000, Math.max(10, Math.round(Number(loc.baseXp) || 200))),
+    artworkVariant: safeVariant,
+    historySummary: (loc.historySummary || `${safeName} mystery checkpoint.`).slice(0, 2000),
+    culturalHighlight: (loc.culturalHighlight || 'Darjeeling heritage trail waypoint.').slice(
+      0,
+      500
+    ),
+    defaultRiddles: {
+      Beginner: String(loc.defaultRiddles?.Beginner || '').slice(0, 1000),
+      Explorer: String(loc.defaultRiddles?.Explorer || '').slice(0, 1000),
+      Legendary: String(loc.defaultRiddles?.Legendary || '').slice(0, 1000),
+    },
+    defaultHints: (Array.isArray(loc.defaultHints) ? loc.defaultHints : [])
+      .slice(0, 5)
+      .map((h) => String(h || '').slice(0, 300)),
+    stampCode: safeStamp,
+    qrSecretToken: safeQr,
+    updatedAt: serverTimestamp(),
+  };
+}
+
+function docToDestinationLocation(
+  data: Record<string, unknown>,
+  docId: string,
+  fallbackIndex: number
+): DestinationLocation {
+  const id = String(data.id || docId);
+  const fallback = DARJEELING_LOCATIONS.find((d) => d.id === id);
+  const diffRaw = data.difficulty;
+  const difficulty: DifficultyLevel =
+    diffRaw === 'Beginner' || diffRaw === 'Explorer' || diffRaw === 'Legendary'
+      ? diffRaw
+      : fallback?.difficulty || 'Explorer';
+  const variantRaw = data.artworkVariant as DestinationLocation['artworkVariant'] | undefined;
+  const artworkVariant: DestinationLocation['artworkVariant'] =
+    variantRaw && VALID_ARTWORK_VARIANTS.has(variantRaw)
+      ? variantRaw
+      : fallback?.artworkVariant || 'station';
+
+  const riddlesRaw =
+    data.defaultRiddles && typeof data.defaultRiddles === 'object'
+      ? (data.defaultRiddles as Record<string, unknown>)
+      : null;
+
+  const hintsRaw = Array.isArray(data.defaultHints)
+    ? data.defaultHints.map((h) => String(h))
+    : fallback?.defaultHints || [
+        'Observe the mountain elevation and surroundings.',
+        'Check the interactive map geofence zone.',
+        'Verify with a clear landmark photograph or checkpoint QR.',
+      ];
+
+  const name = String(data.name || fallback?.name || id);
+  const elev = Number(data.elevationMeters ?? fallback?.elevationMeters ?? 2100);
+
+  return {
+    id,
+    order: Number(data.order ?? fallback?.order ?? fallbackIndex + 1),
+    name,
+    subtitle: String(data.subtitle || fallback?.subtitle || 'Heritage Mystery Checkpoint'),
+    coords: {
+      lat: Number(data.lat ?? fallback?.coords.lat ?? 27.036),
+      lng: Number(data.lng ?? fallback?.coords.lng ?? 88.2627),
+    },
+    elevationMeters: elev,
+    checkpointRadiusMeters: Number(
+      data.checkpointRadiusMeters ?? fallback?.checkpointRadiusMeters ?? 220
+    ),
+    difficulty,
+    baseXp: Number(data.xpReward ?? fallback?.baseXp ?? 200),
+    artworkVariant,
+    historySummary: String(
+      data.historySummary || fallback?.historySummary || `${name} (${elev} m) heritage checkpoint.`
+    ),
+    culturalHighlight: String(
+      data.culturalHighlight || fallback?.culturalHighlight || 'Darjeeling heritage trail waypoint.'
+    ),
+    defaultRiddles: {
+      Beginner: String(
+        riddlesRaw?.Beginner ||
+          fallback?.defaultRiddles.Beginner ||
+          `Follow the mountain trail to this ${elev}m heritage landmark.`
+      ),
+      Explorer: String(
+        riddlesRaw?.Explorer ||
+          fallback?.defaultRiddles.Explorer ||
+          `Decode the misty clues at ${elev}m in the Darjeeling hills.`
+      ),
+      Legendary: String(
+        riddlesRaw?.Legendary ||
+          fallback?.defaultRiddles.Legendary ||
+          `Seek the quiet guardian standing at ${elev}m above sea level.`
+      ),
+    },
+    defaultHints: hintsRaw,
+    stampCode: String(data.stampCode || fallback?.stampCode || `DQ-${id.toUpperCase().slice(0, 8)}`),
+    qrSecretToken: String(
+      data.qrSecretToken || fallback?.qrSecretToken || `DQ26-${id.toUpperCase().slice(0, 10)}`
+    ),
+  };
+}
+
+export function subscribeLocationsFromFirestore(
+  onUpdate: (locations: DestinationLocation[]) => void
+): () => void {
+  const path = 'locations';
+  return onSnapshot(
+    collection(db, path),
+    (snap) => {
+      if (snap.empty) return;
+      const mapped = snap.docs
+        .map((d, idx) => docToDestinationLocation(d.data(), d.id, idx))
+        .sort((a, b) => a.order - b.order);
+      onUpdate(mapped);
+    },
+    (error) => {
+      console.error('Firestore Locations Live Sync Error:', error);
+    }
+  );
+}
+
+export async function seedDefaultLocationsIfEmptyInFirestore(
+  currentLocations: DestinationLocation[]
+): Promise<void> {
   if (!auth.currentUser) return;
   const canWrite = await resolveAdminStatus(auth.currentUser);
   if (!canWrite) return;
-  const safeId = loc.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
-  const path = `locations/${safeId}`;
   try {
-    await setDoc(doc(db, 'locations', safeId), {
-      id: safeId,
-      name: loc.name.slice(0, 120),
-      lat: Number(loc.coords.lat),
-      lng: Number(loc.coords.lng),
-      elevationMeters: Math.round(loc.elevationMeters),
-      difficulty: loc.difficulty,
-      xpReward: Math.max(10, Math.round(loc.baseXp)),
-      historySummary: loc.historySummary.slice(0, 2000),
-      updatedAt: serverTimestamp(),
+    const existing = await getDocs(query(collection(db, 'locations'), limit(1)));
+    if (!existing.empty) return;
+    const batch = writeBatch(db);
+    currentLocations.forEach((loc) => {
+      const payload = buildFirestoreLocationPayload(loc);
+      batch.set(doc(db, 'locations', payload.id), payload);
     });
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'locations');
+  }
+}
+
+export async function syncLocationToFirestore(
+  loc: DestinationLocation,
+  allCurrentLocations?: DestinationLocation[]
+): Promise<void> {
+  if (!auth.currentUser) return;
+  const canWrite = await resolveAdminStatus(auth.currentUser);
+  if (!canWrite) return;
+  const payload = buildFirestoreLocationPayload(loc);
+  const path = `locations/${payload.id}`;
+  try {
+    const existing = await getDocs(query(collection(db, 'locations'), limit(1)));
+    if (existing.empty && allCurrentLocations && allCurrentLocations.length > 0) {
+      const batch = writeBatch(db);
+      allCurrentLocations.forEach((item) => {
+        const itemPayload = buildFirestoreLocationPayload(item);
+        batch.set(doc(db, 'locations', itemPayload.id), itemPayload);
+      });
+      batch.set(doc(db, 'locations', payload.id), payload);
+      await batch.commit();
+      return;
+    }
+    await setDoc(doc(db, 'locations', payload.id), payload);
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 
-export async function deleteLocationFromFirestore(locId: string): Promise<void> {
+export async function deleteLocationFromFirestore(
+  locId: string,
+  remainingLocations?: DestinationLocation[]
+): Promise<void> {
   if (!auth.currentUser) return;
   const canWrite = await resolveAdminStatus(auth.currentUser);
   if (!canWrite) return;
-  const safeId = locId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const safeId = normalizeFirestoreLocationId(locId);
   const path = `locations/${safeId}`;
   try {
+    const existing = await getDocs(query(collection(db, 'locations'), limit(1)));
+    if (existing.empty && remainingLocations && remainingLocations.length > 0) {
+      const batch = writeBatch(db);
+      remainingLocations
+        .filter((item) => normalizeFirestoreLocationId(item.id) !== safeId)
+        .forEach((item) => {
+          const itemPayload = buildFirestoreLocationPayload(item);
+          batch.set(doc(db, 'locations', itemPayload.id), itemPayload);
+        });
+      await batch.commit();
+      return;
+    }
     await deleteDoc(doc(db, 'locations', safeId));
   } catch (err) {
     handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function clearCustomLocationsInFirestore(
+  defaultLocations: DestinationLocation[]
+): Promise<void> {
+  if (!auth.currentUser) return;
+  const canWrite = await resolveAdminStatus(auth.currentUser);
+  if (!canWrite) return;
+  const defaultIds = new Set(defaultLocations.map((d) => normalizeFirestoreLocationId(d.id)));
+  try {
+    const snap = await getDocs(collection(db, 'locations'));
+    const batch = writeBatch(db);
+    let keptDefaultCount = 0;
+    snap.docs.forEach((d) => {
+      if (!defaultIds.has(d.id)) {
+        batch.delete(d.ref);
+      } else {
+        keptDefaultCount += 1;
+      }
+    });
+    if (snap.empty || keptDefaultCount === 0) {
+      defaultLocations.forEach((item) => {
+        const itemPayload = buildFirestoreLocationPayload(item);
+        batch.set(doc(db, 'locations', itemPayload.id), itemPayload);
+      });
+    }
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'locations');
+  }
+}
+
+export async function resetLocationsInFirestore(
+  defaultLocations: DestinationLocation[]
+): Promise<void> {
+  if (!auth.currentUser) return;
+  const canWrite = await resolveAdminStatus(auth.currentUser);
+  if (!canWrite) return;
+  const defaultIds = new Set(defaultLocations.map((d) => normalizeFirestoreLocationId(d.id)));
+  try {
+    const snap = await getDocs(collection(db, 'locations'));
+    const batch = writeBatch(db);
+    snap.docs.forEach((d) => {
+      if (!defaultIds.has(d.id)) {
+        batch.delete(d.ref);
+      }
+    });
+    defaultLocations.forEach((item) => {
+      const itemPayload = buildFirestoreLocationPayload(item);
+      batch.set(doc(db, 'locations', itemPayload.id), itemPayload);
+    });
+    await batch.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'locations');
   }
 }
 

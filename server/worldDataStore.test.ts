@@ -42,6 +42,16 @@ test('WorldDataStore supports adding and deleting custom checkpoints dynamically
   store.deleteLocation('observatory-hill');
   assert.equal(store.getLocations().length, 9);
   assert.equal(store.getLocationTarget('observatory-hill'), undefined);
+
+  store.upsertLocation(customLoc);
+  assert.equal(store.getLocations().length, 10);
+  const cleared = store.clearCustomLocations();
+  assert.equal(cleared.length, 9);
+  assert.equal(store.getLocationTarget('observatory-hill'), undefined);
+
+  const replaced = store.replaceLocations([customLoc, ...cleared]);
+  assert.equal(replaced.length, 10);
+  assert.ok(store.getLocationTarget('observatory-hill'));
 });
 
 test('WorldDataStore detects rapid submission bursts and logs flagged entries', () => {

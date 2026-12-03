@@ -27,6 +27,7 @@ import {
   Users,
   Wand2,
 } from 'lucide-react';
+import { DARJEELING_LOCATIONS } from '../data/darjeelingLocations';
 import {
   refreshFirebaseUser,
   resendVerificationEmail,
@@ -126,6 +127,7 @@ export const AdminDashboard: React.FC = () => {
     leaderboard,
     addOrUpdateLocation,
     deleteLocation,
+    clearCustomLocations,
     resetLocationsToDefaults,
     toggleEventActive,
     addFestivalEvent,
@@ -149,6 +151,7 @@ export const AdminDashboard: React.FC = () => {
   const [draftError, setDraftError] = useState<string | null>(null);
   const [locSaveNotice, setLocSaveNotice] = useState<string | null>(null);
   const [locSearch, setLocSearch] = useState('');
+  const [confirmClearCustomPending, setConfirmClearCustomPending] = useState(false);
   const [confirmResetPending, setConfirmResetPending] = useState(false);
 
   // QR Checkpoints State
@@ -256,12 +259,18 @@ export const AdminDashboard: React.FC = () => {
     }
   }, [player?.isAdmin, tab, refreshSuspiciousLogs]);
 
-  // Ensure previewLocId stays valid if locations change
+  // Ensure previewLocId and edited checkpoint remain valid when locations update live
   useEffect(() => {
     if (locations.length > 0 && !locations.some((l) => l.id === previewLocId)) {
       setPreviewLocId(locations[0].id);
     }
   }, [locations, previewLocId]);
+
+  useEffect(() => {
+    if (locForm.editingId && !locations.some((l) => l.id === locForm.editingId)) {
+      setLocForm(createEmptyForm());
+    }
+  }, [locations, locForm.editingId]);
 
   const directoryExplorers = useMemo(() => {
     const map = new Map(leaderboard.map((entry) => [entry.uid, entry]));
@@ -717,6 +726,8 @@ export const AdminDashboard: React.FC = () => {
 
   const totalBaseXpPool = locations.reduce((acc, l) => acc + l.baseXp, 0);
   const flaggedCount = suspiciousLogs.filter((l) => l.status === 'flagged').length;
+  const defaultLocationIds = new Set(DARJEELING_LOCATIONS.map((d) => d.id));
+  const customLocationsCount = locations.filter((l) => !defaultLocationIds.has(l.id)).length;
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
@@ -1138,9 +1149,15 @@ export const AdminDashboard: React.FC = () => {
           {/* Configured Mystery Checkpoints Directory */}
           <div className="lg:col-span-7 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="font-display text-base font-bold">
-                Configured Mysteries ({filteredLocations.length}/{locations.length})
-              </h2>
+              <div className="flex items-center gap-2.5">
+                <h2 className="font-display text-base font-bold">
+                  Configured Mysteries ({filteredLocations.length}/{locations.length})
+                </h2>
+                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-[#10B981]/15 text-[#10B981] text-[11px] font-semibold">
+                  <span className="w-1.5 h-1.5 rounded-full bg-[#10B981] animate-pulse" />
+                  Live
+                </span>
+              </div>
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
@@ -1150,13 +1167,45 @@ export const AdminDashboard: React.FC = () => {
                   <Download className="w-3.5 h-3.5 text-[#10B981]" />
                   <span>Export JSON</span>
                 </button>
+                {customLocationsCount > 0 &&
+                  (confirmClearCustomPending ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        clearCustomLocations();
+                        setConfirmClearCustomPending(false);
+                        setLocSaveNotice(
+                          `Cleared ${customLocationsCount} custom checkpoint${customLocationsCount === 1 ? '' : 's'} live across all views.`
+                        );
+                        window.setTimeout(() => setLocSaveNotice(null), 5000);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FFB800] text-[#030712] text-xs font-bold whitespace-nowrap shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Confirm Clear ({customLocationsCount})</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmClearCustomPending(true);
+                        window.setTimeout(() => setConfirmClearCustomPending(false), 4000);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#FFB800]/50 text-[#FFB800] text-xs font-semibold hover:bg-[#FFB800]/10 whitespace-nowrap shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Clear Custom ({customLocationsCount})</span>
+                    </button>
+                  ))}
                 {confirmResetPending ? (
                   <button
                     type="button"
                     onClick={() => {
                       resetLocationsToDefaults();
                       setConfirmResetPending(false);
-                      setLocSaveNotice('Restored default 9 Darjeeling heritage checkpoints.');
+                      setConfirmClearCustomPending(false);
+                      setLocSaveNotice('Restored default 9 Darjeeling heritage checkpoints live.');
+                      window.setTimeout(() => setLocSaveNotice(null), 5000);
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-500 text-white text-xs font-semibold whitespace-nowrap shrink-0"
                   >
@@ -1236,7 +1285,11 @@ export const AdminDashboard: React.FC = () => {
                       </button>
                       <button
                         type="button"
-                        onClick={() => deleteLocation(loc.id)}
+                        onClick={() => {
+                          deleteLocation(loc.id);
+                          setLocSaveNotice(`Removed "${loc.name}" live across all views.`);
+                          window.setTimeout(() => setLocSaveNotice(null), 5000);
+                        }}
                         aria-label={`Delete ${loc.name}`}
                         className="p-2 rounded-lg text-red-500 hover:bg-red-500/10 shrink-0"
                       >

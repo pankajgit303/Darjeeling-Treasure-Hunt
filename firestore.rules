@@ -8,6 +8,9 @@ service cloud.firestore {
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
+    function isValidDateKey(key) {
+      return key is string && key.size() == 10 && key.matches('^20[0-9]{2}-[0-9]{2}-[0-9]{2}$');
+    }
     function incoming() {
       return request.resource.data;
     }
@@ -57,18 +60,56 @@ service cloud.firestore {
         && data.updatedAt == request.time;
     }
 
+    function isValidUserDaily(data, userId, dateKey) {
+      return data.keys().hasAll(['uid', 'dateKey', 'completedIds', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'dateKey', 'completedIds', 'updatedAt'])
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.dateKey == dateKey
+        && isValidDateKey(data.dateKey)
+        && data.completedIds is list
+        && data.completedIds.size() <= 10
+        && (data.completedIds.size() == 0 || data.completedIds[0] is string)
+        && data.updatedAt == request.time;
+    }
+
     function isValidLocation(data, locId) {
       return data.keys().hasAll(['id', 'name', 'lat', 'lng', 'difficulty', 'xpReward', 'historySummary', 'updatedAt'])
-        && data.keys().hasOnly(['id', 'name', 'lat', 'lng', 'elevationMeters', 'difficulty', 'xpReward', 'historySummary', 'updatedAt'])
+        && data.keys().hasOnly([
+          'id', 'order', 'name', 'subtitle', 'lat', 'lng', 'elevationMeters',
+          'checkpointRadiusMeters', 'difficulty', 'xpReward', 'artworkVariant',
+          'historySummary', 'culturalHighlight', 'defaultRiddles', 'defaultHints',
+          'stampCode', 'qrSecretToken', 'updatedAt'
+        ])
         && data.id == locId
         && isValidId(data.id)
+        && (!('order' in data) || (data.order is int && data.order >= 1 && data.order <= 500))
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 120
+        && (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 200))
         && data.lat is number && data.lat >= -90 && data.lat <= 90
         && data.lng is number && data.lng >= -180 && data.lng <= 180
         && (!('elevationMeters' in data) || (data.elevationMeters is int && data.elevationMeters >= 0 && data.elevationMeters <= 9000))
+        && (!('checkpointRadiusMeters' in data) || (data.checkpointRadiusMeters is int && data.checkpointRadiusMeters >= 20 && data.checkpointRadiusMeters <= 10000))
         && data.difficulty in ['Beginner', 'Explorer', 'Legendary']
         && data.xpReward is int && data.xpReward >= 10 && data.xpReward <= 5000
+        && (!('artworkVariant' in data) || data.artworkVariant in ['station', 'batasia', 'monastery', 'tiger_hill', 'chowrasta', 'tea_estate', 'museum', 'pagoda', 'rock_garden'])
         && data.historySummary is string && data.historySummary.size() <= 2000
+        && (!('culturalHighlight' in data) || (data.culturalHighlight is string && data.culturalHighlight.size() <= 500))
+        && (!('defaultRiddles' in data) || (
+          data.defaultRiddles is map
+          && data.defaultRiddles.keys().hasAll(['Beginner', 'Explorer', 'Legendary'])
+          && data.defaultRiddles.keys().hasOnly(['Beginner', 'Explorer', 'Legendary'])
+          && data.defaultRiddles.Beginner is string && data.defaultRiddles.Beginner.size() <= 1000
+          && data.defaultRiddles.Explorer is string && data.defaultRiddles.Explorer.size() <= 1000
+          && data.defaultRiddles.Legendary is string && data.defaultRiddles.Legendary.size() <= 1000
+        ))
+        && (!('defaultHints' in data) || (
+          data.defaultHints is list
+          && data.defaultHints.size() <= 5
+          && (data.defaultHints.size() == 0 || data.defaultHints[0] is string)
+        ))
+        && (!('stampCode' in data) || (data.stampCode is string && data.stampCode.size() >= 2 && data.stampCode.size() <= 64))
+        && (!('qrSecretToken' in data) || (data.qrSecretToken is string && data.qrSecretToken.size() >= 2 && data.qrSecretToken.size() <= 64))
         && data.updatedAt == request.time;
     }
 
@@ -145,6 +186,19 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
+    function isValidEvent(data, eventId) {
+      return data.keys().hasAll(['id', 'title', 'venue', 'active'])
+        && data.keys().hasOnly(['id', 'title', 'venue', 'timeWindow', 'active', 'bonusXp', 'updatedAt'])
+        && data.id == eventId
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 120
+        && data.venue is string && data.venue.size() >= 2 && data.venue.size() <= 120
+        && (!('timeWindow' in data) || (data.timeWindow is string && data.timeWindow.size() <= 80))
+        && data.active is bool
+        && (!('bonusXp' in data) || (data.bonusXp is int && data.bonusXp >= 0 && data.bonusXp <= 5000))
+        && (!('updatedAt' in data) || data.updatedAt == request.time);
+    }
+
     match /test/connection {
       allow get: if true;
     }
@@ -170,6 +224,14 @@ service cloud.firestore {
         allow create: if isValidId(userId) && isValidId(docId) && isOwner(userId) && isValidUserPrivate(incoming(), userId) && incoming().createdAt == request.time;
         allow update: if isValidId(userId) && isValidId(docId) && isValidUserPrivate(incoming(), userId) && (isOwner(userId) || isAdmin()) && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'updatedAt']);
         allow delete: if isValidId(userId) && isValidId(docId) && isAdmin();
+      }
+
+      match /daily/{dateKey} {
+        allow get: if isValidId(userId) && isValidDateKey(dateKey) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidDateKey(dateKey) && isOwner(userId) && isValidUserDaily(incoming(), userId, dateKey);
+        allow update: if isValidId(userId) && isValidDateKey(dateKey) && isOwner(userId) && isValidUserDaily(incoming(), userId, dateKey) && incoming().uid == existing().uid && incoming().dateKey == existing().dateKey;
+        allow delete: if isValidId(userId) && isValidDateKey(dateKey) && isAdmin();
       }
     }
 
@@ -250,7 +312,8 @@ service cloud.firestore {
     match /events/{eventId} {
       allow get: if isValidId(eventId);
       allow list: if true;
-      allow create, update, delete: if isValidId(eventId) && isAdmin();
+      allow create, update: if isValidId(eventId) && isAdmin() && isValidEvent(incoming(), eventId);
+      allow delete: if isValidId(eventId) && isAdmin();
     }
   }
 }
