@@ -218,7 +218,7 @@ export const useQuestStore = create<QuestStoreState>()(
       theme: 'dark',
       activeView: 'home',
       postAuthView: null,
-      introComplete: false,
+      introComplete: true,
       authReady: false,
       authFlowInProgress: false,
       soundMuted: false,

@@ -11,7 +11,6 @@ import { ExplorerPassport } from './components/ExplorerPassport';
 import { HomePage } from './components/HomePage';
 import { LandmarkScannerModal } from './components/LandmarkScannerModal';
 import { LeaderboardView } from './components/LeaderboardView';
-import { LoadingScreen } from './components/LoadingScreen';
 import { Navbar } from './components/Navbar';
 import { PlayerDashboard } from './components/PlayerDashboard';
 import { OfflineIndicator } from './components/PWAInstallButton';
@@ -74,11 +73,9 @@ export default function App() {
   const {
     theme,
     activeView,
-    introComplete,
     player,
     preferredLanguage,
     setActiveView,
-    setIntroComplete,
     setAuthenticatedPlayer,
     setStamps,
     hydrateWorldData,
@@ -92,22 +89,17 @@ export default function App() {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerMode, setScannerMode] = useState<'photo' | 'qr'>('photo');
 
-  // Sync ?autostart=1 query param or Maps retry reload state to resume Explore Map cleanly
+  // Sync Maps retry reload state to resume Explore Map cleanly
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('autostart') === '1') {
-      setIntroComplete(true);
-    }
     try {
       if (window.sessionStorage.getItem('dq_resume_quest_after_reload') === '1') {
         window.sessionStorage.removeItem('dq_resume_quest_after_reload');
-        setIntroComplete(true);
         setActiveView('quest');
       }
     } catch {
       // Ignore storage access errors in restricted browsers
     }
-  }, [setActiveView, setIntroComplete]);
+  }, [setActiveView]);
 
   // Hydrate persistent locations, events, leaderboard, anti-cheat logs & live Darjeeling weather
   useEffect(() => {
@@ -224,8 +216,6 @@ export default function App() {
             </span>
           </div>
         )}
-
-        {!introComplete && <LoadingScreen onComplete={() => setIntroComplete(true)} />}
 
         <Navbar />
 
