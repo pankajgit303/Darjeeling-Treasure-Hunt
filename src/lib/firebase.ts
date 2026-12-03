@@ -14,6 +14,7 @@ import {
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocFromServer,
@@ -1560,6 +1561,42 @@ export async function deleteEventFromFirestore(eventId: string): Promise<void> {
   }
 }
 
+function normalizeTeamDocToInfo(data: Record<string, unknown>, fallbackId: string): TeamInfo {
+  const id = typeof data.id === 'string' && data.id ? data.id : fallbackId;
+  const codeFromId = id.startsWith('team_') ? id.slice(5) : id;
+  const code =
+    typeof data.code === 'string' && data.code.trim()
+      ? data.code.trim().toUpperCase()
+      : codeFromId.toUpperCase();
+  const members = Array.isArray(data.members)
+    ? (data.members as unknown[])
+        .filter((m): m is string => typeof m === 'string' && m.trim().length > 0)
+        .slice(0, 30)
+    : [];
+  const memberUids = Array.isArray(data.memberUids)
+    ? (data.memberUids as unknown[])
+        .filter((u): u is string => typeof u === 'string' && u.trim().length > 0)
+        .slice(0, 30)
+    : undefined;
+  return {
+    id,
+    name: typeof data.name === 'string' && data.name.trim() ? data.name.trim() : 'Trail Team',
+    code,
+    leaderUid: typeof data.leaderUid === 'string' ? data.leaderUid : undefined,
+    members,
+    memberUids,
+    totalXp:
+      typeof data.totalXp === 'number' && Number.isFinite(data.totalXp)
+        ? Math.max(0, Math.round(data.totalXp))
+        : 0,
+  };
+}
+
+function generateSquadInviteCode(): string {
+  const num = Math.floor(1000 + Math.random() * 9000);
+  return `CLD-${num}`;
+}
+
 export async function syncTeamToFirestore(team: TeamInfo): Promise<void> {
   if (!auth.currentUser) return;
   const safeId = team.id.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
@@ -1569,13 +1606,243 @@ export async function syncTeamToFirestore(team: TeamInfo): Promise<void> {
   try {
     await setDoc(doc(db, 'teams', safeId), {
       id: safeId,
+      code: (team.code || safeId).trim().toUpperCase().slice(0, 32),
       name: safeTeamName,
       leaderUid: auth.currentUser.uid,
+      members: team.members.slice(0, 30),
+      memberUids: team.memberUids?.slice(0, 30) || [auth.currentUser.uid],
       totalXp: Math.min(10000000, Math.max(0, Math.round(team.totalXp))),
       createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function createTeamInFirestore(params: {
+  name: string;
+  username: string;
+  xp: number;
+}): Promise<TeamInfo> {
+  if (!auth.currentUser) {
+    throw new Error('Sign in with Email or Google to create a squad.');
+  }
+  const uid = auth.currentUser.uid;
+  const rawName = params.name.trim().slice(0, 64);
+  const safeName = rawName.length >= 2 ? rawName : 'Trail Team';
+  const safeUser = params.username.trim().slice(0, 48) || 'Explorer';
+  const safeXp = Math.min(10000000, Math.max(0, Math.round(params.xp || 0)));
+
+  let code = generateSquadInviteCode();
+  let teamId = `team_${code}`;
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const existing = await getDoc(doc(db, 'teams', teamId));
+    if (!existing.exists()) break;
+    code = generateSquadInviteCode();
+    teamId = `team_${code}`;
+  }
+
+  const teamRef = doc(db, 'teams', teamId);
+  try {
+    await setDoc(teamRef, {
+      id: teamId,
+      code,
+      name: safeName,
+      leaderUid: uid,
+      members: [safeUser],
+      memberUids: [uid],
+      totalXp: safeXp,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    return {
+      id: teamId,
+      name: safeName,
+      code,
+      leaderUid: uid,
+      members: [safeUser],
+      memberUids: [uid],
+      totalXp: safeXp,
+    };
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `teams/${teamId}`);
+  }
+}
+
+export async function fetchTeamFromFirestore(teamId: string): Promise<TeamInfo | null> {
+  if (!auth.currentUser || !teamId.trim()) return null;
+  const safeId = teamId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  try {
+    let snap;
+    try {
+      snap = await getDocFromServer(doc(db, 'teams', safeId));
+    } catch {
+      snap = await getDoc(doc(db, 'teams', safeId));
+    }
+    if (!snap.exists()) return null;
+    return normalizeTeamDocToInfo(snap.data(), safeId);
+  } catch {
+    return null;
+  }
+}
+
+export async function joinTeamInFirestore(params: {
+  codeOrName: string;
+  username: string;
+  xp: number;
+}): Promise<TeamInfo | null> {
+  if (!auth.currentUser) {
+    throw new Error('Sign in with Email or Google to join a squad.');
+  }
+  const uid = auth.currentUser.uid;
+  const raw = params.codeOrName.trim().slice(0, 64);
+  if (!raw) return null;
+
+  const upperCode = raw.toUpperCase();
+  const safeUser = params.username.trim().slice(0, 48) || 'Explorer';
+  const safeXp = Math.min(10000000, Math.max(0, Math.round(params.xp || 0)));
+
+  let targetTeamId: string | null = null;
+  const directCandidateId = `team_${upperCode.replace(/[^A-Z0-9_-]/g, '')}`;
+  if (directCandidateId.length > 5) {
+    const directSnap = await getDoc(doc(db, 'teams', directCandidateId)).catch(() => null);
+    if (directSnap && directSnap.exists()) {
+      targetTeamId = directSnap.id;
+    }
+  }
+
+  if (!targetTeamId) {
+    const byCode = await getDocs(
+      query(collection(db, 'teams'), where('code', '==', upperCode), limit(1))
+    ).catch(() => null);
+    if (byCode && !byCode.empty) {
+      targetTeamId = byCode.docs[0].id;
+    }
+  }
+
+  if (!targetTeamId) {
+    const byName = await getDocs(
+      query(collection(db, 'teams'), where('name', '==', raw), limit(1))
+    ).catch(() => null);
+    if (byName && !byName.empty) {
+      targetTeamId = byName.docs[0].id;
+    }
+  }
+
+  if (!targetTeamId) return null;
+
+  const teamRef = doc(db, 'teams', targetTeamId);
+  try {
+    return await runTransaction(db, async (tx) => {
+      const snap = await tx.get(teamRef);
+      if (!snap.exists()) return null;
+      const data = snap.data();
+      const info = normalizeTeamDocToInfo(data, targetTeamId!);
+      const existingUids = info.memberUids ? [...info.memberUids] : [];
+      const existingMembers = [...info.members];
+      const alreadyMember = existingUids.includes(uid);
+
+      if (!alreadyMember) {
+        if (existingUids.length >= 30) {
+          throw new Error('This squad is full (maximum 30 explorers).');
+        }
+        existingUids.push(uid);
+        if (!existingMembers.includes(safeUser)) {
+          existingMembers.push(safeUser);
+        }
+        const nextTotalXp = Math.min(10000000, info.totalXp + safeXp);
+        tx.update(teamRef, {
+          members: existingMembers.slice(0, 30),
+          memberUids: existingUids.slice(0, 30),
+          totalXp: nextTotalXp,
+          updatedAt: serverTimestamp(),
+        });
+        return {
+          ...info,
+          members: existingMembers.slice(0, 30),
+          memberUids: existingUids.slice(0, 30),
+          totalXp: nextTotalXp,
+        };
+      }
+
+      if (!existingMembers.includes(safeUser)) {
+        existingMembers.push(safeUser);
+        tx.update(teamRef, {
+          members: existingMembers.slice(0, 30),
+          updatedAt: serverTimestamp(),
+        });
+      }
+      return {
+        ...info,
+        members: existingMembers.slice(0, 30),
+      };
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `teams/${targetTeamId}`);
+  }
+}
+
+export async function leaveTeamInFirestore(params: {
+  teamId: string;
+  username: string;
+  xp: number;
+}): Promise<void> {
+  if (!auth.currentUser) return;
+  const uid = auth.currentUser.uid;
+  const safeId = params.teamId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const teamRef = doc(db, 'teams', safeId);
+  const userRef = doc(db, 'users', uid);
+  const safeUser = params.username.trim().slice(0, 48);
+  const safeXp = Math.max(0, Math.round(params.xp || 0));
+
+  try {
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(teamRef);
+      if (snap.exists()) {
+        const info = normalizeTeamDocToInfo(snap.data(), safeId);
+        const nextUids = (info.memberUids || []).filter((id) => id !== uid);
+        const nextMembers = info.members.filter((m) => m !== safeUser);
+        const nextTotalXp = Math.max(0, info.totalXp - safeXp);
+        tx.update(teamRef, {
+          members: nextMembers.slice(0, 30),
+          memberUids: nextUids.slice(0, 30),
+          totalXp: nextTotalXp,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      tx.update(userRef, {
+        teamId: deleteField(),
+        adventureMode: 'Solo Adventure',
+        updatedAt: serverTimestamp(),
+      });
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, `teams/${safeId}`);
+  }
+}
+
+export async function syncTeamMemberXpInFirestore(params: {
+  teamId: string;
+  deltaXp: number;
+}): Promise<number | null> {
+  if (!auth.currentUser || !params.teamId || params.deltaXp === 0) return null;
+  const safeId = params.teamId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
+  const teamRef = doc(db, 'teams', safeId);
+  try {
+    return await runTransaction(db, async (tx) => {
+      const snap = await tx.get(teamRef);
+      if (!snap.exists()) return null;
+      const current = Number(snap.data()?.totalXp ?? 0);
+      const next = Math.min(10000000, Math.max(0, Math.round(current + params.deltaXp)));
+      tx.update(teamRef, {
+        totalXp: next,
+        updatedAt: serverTimestamp(),
+      });
+      return next;
+    });
+  } catch {
+    return null;
   }
 }
 

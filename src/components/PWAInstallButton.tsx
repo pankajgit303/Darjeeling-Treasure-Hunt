@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import { Download, WifiOff } from 'lucide-react';
-import { useTranslation } from '../i18n/useTranslation';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -8,7 +7,6 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 export const PWAInstallButton: React.FC = () => {
-  const { t } = useTranslation();
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [isInstalled, setIsInstalled] = useState(false);
   const [isIOS, setIsIOS] = useState(false);
@@ -56,7 +54,7 @@ export const PWAInstallButton: React.FC = () => {
         className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#FFB800]/45 text-xs font-semibold text-[#FFB800] hover:bg-[#FFB800]/10 transition-colors whitespace-nowrap shrink-0"
       >
         <Download className="w-3.5 h-3.5" />
-        {t('pwa.installApp')}
+        Install App
       </button>
     );
   }
@@ -70,23 +68,23 @@ export const PWAInstallButton: React.FC = () => {
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/20 text-xs font-medium whitespace-nowrap shrink-0"
         >
           <Download className="w-3.5 h-3.5" />
-          {t('pwa.installIos')}
+          Install iOS
         </button>
         {showIOSGuide && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
             <div className="w-full max-w-sm rounded-xl bg-[#0B1416] text-[#F5F1E8] p-6 border border-white/15">
-              <h3 className="text-base font-bold">{t('pwa.iosTitle')}</h3>
+              <h3 className="text-base font-bold">Install CLOUDSPIRE – DARJEELING</h3>
               <p className="mt-2 text-xs text-[#F5F1E8]/80 leading-relaxed">
-                {t('pwa.iosStep1')}
+                1. Tap Share in Safari.
                 <br />
-                {t('pwa.iosStep2')}
+                2. Select Add to Home Screen for offline trail access.
               </p>
               <button
                 type="button"
                 onClick={() => setShowIOSGuide(false)}
                 className="mt-4 w-full py-2 rounded-lg bg-[#FFB800] text-[#030712] text-xs font-semibold"
               >
-                {t('common.close')}
+                Close
               </button>
             </div>
           </div>
@@ -99,7 +97,6 @@ export const PWAInstallButton: React.FC = () => {
 };
 
 export const OfflineIndicator: React.FC = () => {
-  const { t } = useTranslation();
   const [isOnline, setIsOnline] = useState(
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -120,7 +117,7 @@ export const OfflineIndicator: React.FC = () => {
   return (
     <div className="fixed bottom-[4.5rem] sm:bottom-20 left-3 sm:left-4 z-40 max-w-[calc(100vw-5.5rem)] flex items-center gap-2 rounded-lg bg-[#FFB800] px-3 py-2 text-xs font-semibold text-[#030712] shadow-lg">
       <WifiOff className="w-3.5 h-3.5 shrink-0" />
-      <span className="truncate">{t('pwa.offlineBanner')}</span>
+      <span className="truncate">Offline Mode — Cached Darjeeling clues active</span>
     </div>
   );
 };

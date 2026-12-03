@@ -9,7 +9,10 @@ import {
   Copy,
   Flame,
   Lock,
+  LogOut,
   MapPin,
+  RefreshCw,
+  Share2,
   Trophy,
   Users,
 } from 'lucide-react';
@@ -52,6 +55,8 @@ export const PlayerDashboard: React.FC = () => {
     updateAdventureSettings,
     createTeam,
     joinTeam,
+    leaveTeam,
+    refreshTeam,
   } = useQuestStore();
 
   const [editingName, setEditingName] = useState(player?.username || '');
@@ -72,6 +77,12 @@ export const PlayerDashboard: React.FC = () => {
       setEditingName(player.username);
     }
   }, [player?.username]);
+
+  useEffect(() => {
+    if (player?.teamId && !player.isGuest) {
+      void refreshTeam();
+    }
+  }, [player?.teamId, player?.isGuest, refreshTeam]);
 
   if (!player) {
     return (
@@ -468,34 +479,102 @@ export const PlayerDashboard: React.FC = () => {
           {team ? (
             <div className="space-y-3 text-xs">
               <div className="p-3 rounded-xl bg-[#8B5CF6]/12 border border-[#8B5CF6]/30">
-                <p className="font-bold text-sm">{team.name}</p>
-                <div className="flex items-center justify-between gap-2 mt-1">
-                  <p className="font-mono-tabular text-[#8B5CF6]">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="font-bold text-sm">{team.name}</p>
+                  {team.leaderUid === player.uid && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FFB800]/20 text-[#FFB800]">
+                      Leader
+                    </span>
+                  )}
+                </div>
+                <div className="flex items-center justify-between gap-2 mt-1.5">
+                  <p className="font-mono-tabular text-[#8B5CF6] font-semibold">
                     {t('dash.inviteLabel', { code: team.code })}
                   </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void navigator.clipboard?.writeText(team.code);
-                      setCopiedCode(true);
-                      setTimeout(() => setCopiedCode(false), 1800);
-                    }}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#FFB800] hover:underline"
-                  >
-                    <Copy className="w-3 h-3" />
-                    {copiedCode ? t('dash.copied') : t('dash.copy')}
-                  </button>
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(team.code);
+                        setCopiedCode(true);
+                        setTimeout(() => setCopiedCode(false), 1800);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#FFB800] hover:underline"
+                    >
+                      <Copy className="w-3 h-3" />
+                      {copiedCode ? t('dash.copied') : t('dash.copy')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const shareText = `Join my Cloudspire squad "${team.name}"! Use invite code: ${team.code}`;
+                        if (typeof navigator !== 'undefined' && navigator.share) {
+                          void navigator.share({
+                            title: `Cloudspire Squad: ${team.name}`,
+                            text: shareText,
+                            url: window.location.origin,
+                          }).catch(() => {});
+                        } else {
+                          void navigator.clipboard?.writeText(shareText);
+                          setCopiedCode(true);
+                          setTimeout(() => setCopiedCode(false), 1800);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#8B5CF6] hover:underline"
+                    >
+                      <Share2 className="w-3 h-3" />
+                      Share
+                    </button>
+                  </div>
                 </div>
-                <p className="mt-1 text-[#030712]/75 dark:text-[#F5F1E8]/75">
+                <p className="mt-1.5 text-[#030712]/75 dark:text-[#F5F1E8]/75">
                   {t('dash.squadCredits', { xp: team.totalXp })}
                 </p>
               </div>
-              <p className="font-semibold">
-                {t('dash.explorersCount', { count: team.members.length })}
-              </p>
-              <ul className="space-y-1 text-[#030712]/80 dark:text-[#F5F1E8]/80">
-                {team.members.map((m) => (
-                  <li key={m}>· {m}</li>
+              <div className="flex items-center justify-between gap-2">
+                <p className="font-semibold">
+                  {t('dash.explorersCount', { count: team.members.length })}
+                </p>
+                <div className="flex items-center gap-2">
+                  {!player.isGuest && (
+                    <button
+                      type="button"
+                      disabled={teamLoading}
+                      onClick={async () => {
+                        setTeamLoading(true);
+                        await refreshTeam();
+                        setTeamLoading(false);
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#030712]/70 dark:text-[#F5F1E8]/70 hover:text-[#FFB800] disabled:opacity-50"
+                      title="Refresh squad members & credits"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${teamLoading ? 'animate-spin' : ''}`} />
+                      Refresh
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={teamLoading}
+                    onClick={async () => {
+                      setTeamLoading(true);
+                      await leaveTeam();
+                      setTeamLoading(false);
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-500 hover:underline disabled:opacity-50"
+                  >
+                    <LogOut className="w-3 h-3" />
+                    Leave Squad
+                  </button>
+                </div>
+              </div>
+              <ul className="space-y-1 text-[#030712]/80 dark:text-[#F5F1E8]/80 max-h-36 overflow-y-auto pr-1">
+                {team.members.map((m, idx) => (
+                  <li key={`${m}-${idx}`} className="flex items-center justify-between">
+                    <span>· {m}</span>
+                    {idx === 0 && (
+                      <span className="text-[10px] opacity-60">Founder</span>
+                    )}
+                  </li>
                 ))}
               </ul>
             </div>
@@ -538,7 +617,9 @@ export const PlayerDashboard: React.FC = () => {
                   id="team-name-input"
                   type="text"
                   value={teamInput}
-                  onChange={(e) => setTeamInput(e.target.value)}
+                  onChange={(e) =>
+                    setTeamInput(teamTab === 'join' ? e.target.value.toUpperCase() : e.target.value)
+                  }
                   placeholder={
                     teamTab === 'create'
                       ? t('dash.squadNamePlaceholder')

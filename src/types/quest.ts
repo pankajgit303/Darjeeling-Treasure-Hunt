@@ -134,7 +134,9 @@ export interface TeamInfo {
   id: string;
   name: string;
   code: string;
+  leaderUid?: string;
   members: string[];
+  memberUids?: string[];
   totalXp: number;
 }
 

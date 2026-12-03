@@ -13,7 +13,6 @@ import {
   Video,
   X,
 } from 'lucide-react';
-import { useTranslation } from '../i18n/useTranslation';
 import { logSubmissionToFirestore } from '../lib/firebase';
 import { useQuestStore } from '../store/questStore';
 import { calculateDistanceMeters, normalizeDifficulty } from '../utils/questLogic';
@@ -30,7 +29,6 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
   initialMode = 'photo',
   onClose,
 }) => {
-  const { language, t } = useTranslation();
   const {
     player,
     preferredDifficulty,
@@ -81,7 +79,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
   const isTargetUnlocked = stamps.some((s) => s.locationId === targetLocation.id);
   const displayTargetName = isTargetUnlocked
     ? targetLocation.name
-    : t('dash.mysteryCheckpoint', { order: targetLocation.order });
+    : `Mystery Checkpoint #${targetLocation.order}`;
   const effectiveRadiusMeters = Math.min(100, targetLocation.checkpointRadiusMeters || 100);
   const liveDistanceMeters = playerCoords
     ? calculateDistanceMeters(playerCoords, targetLocation.coords)
@@ -199,11 +197,6 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
 
   const verifyQrToken = useCallback(
     async (token: string) => {
-      if (isTargetUnlocked) {
-        stopCamera();
-        setError('This mystery is already verified and credited. Duplicate rewards are prevented.');
-        return;
-      }
       if (!playerCoords) {
         setError('Enable Live GPS before scanning the checkpoint QR code.');
         return;
@@ -212,9 +205,6 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
       setError(null);
       setQrMessage(null);
       try {
-        const hintsUsed =
-          activeRiddle?.locationId === targetLocation.id ? activeRiddle.hintsRevealed.length : 0;
-        const difficultyToUse = normalizeDifficulty(player?.difficulty || preferredDifficulty || 'Hard');
         const res = await fetch('/api/checkpoints/verify-gps', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -222,15 +212,11 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
             locationId: targetLocation.id,
             qrToken: token.trim(),
             playerCoords,
-            difficulty: difficultyToUse,
-            hintsUsed,
-            streakDays: player?.streakDays || 1,
             username: player?.username || 'Explorer',
-            uid: player?.uid || '',
           }),
         });
         const data = await res.json().catch(() => ({}));
-        if (res.ok && data.verified && data.checkpointUnlocked && Number(data.xpAwarded) > 0) {
+        if (res.ok && data.verified) {
           void logSubmissionToFirestore({
             locationId: targetLocation.id,
             method: 'qr',
@@ -238,24 +224,11 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
             distanceMeters: data.distanceMeters,
           }).catch(() => {});
           markRiddleSolved(targetLocation.id);
-          unlockCheckpoint({
-            location: targetLocation,
-            xpAwarded: data.xpAwarded,
-            stampCode: data.stampCode || targetLocation.stampCode,
-            historyExplanation: data.historyExplanation || targetLocation.historySummary,
-            method: 'qr',
-          });
-          playTreasureFanfare(soundMuted);
           stopCamera();
           setQrMessage(
-            `Plaque QR & 100m GPS verified for ${targetLocation.name}! Earned +${data.xpAwarded} Credits.`
+            `Plaque QR & 100m GPS verified for ${displayTargetName}! Submit a photo of the destination below to complete this mystery and claim your credits.`
           );
-        } else if (res.status === 409 || data.duplicateReward) {
-          stopCamera();
-          setError(
-            data.error ||
-              'Duplicate reward prevented: you have already verified and claimed credits for this mystery.'
-          );
+          setMode('photo');
         } else {
           void logSubmissionToFirestore({
             locationId: targetLocation.id,
@@ -265,17 +238,8 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
           }).catch(() => {});
           let shownToken = token.trim();
           try {
-            let parsed: unknown = JSON.parse(shownToken);
-            if (typeof parsed === 'string') {
-              parsed = JSON.parse(parsed);
-            }
-            if (parsed && typeof parsed === 'object') {
-              const obj = parsed as Record<string, unknown>;
-              const extracted = [obj.qrToken, obj.qrSecretToken, obj.token].find(
-                (v): v is string => typeof v === 'string' && v.trim().length > 0
-              );
-              if (extracted) shownToken = extracted.trim();
-            }
+            const parsed = JSON.parse(shownToken) as { qrToken?: string };
+            if (parsed && typeof parsed.qrToken === 'string') shownToken = parsed.qrToken;
           } catch {
             // plain-text QR
           }
@@ -287,22 +251,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
         setScanning(false);
       }
     },
-    [
-      activeRiddle,
-      displayTargetName,
-      isTargetUnlocked,
-      markRiddleSolved,
-      player?.difficulty,
-      player?.streakDays,
-      player?.uid,
-      player?.username,
-      playerCoords,
-      preferredDifficulty,
-      soundMuted,
-      stopCamera,
-      targetLocation,
-      unlockCheckpoint,
-    ]
+    [displayTargetName, markRiddleSolved, player?.username, playerCoords, stopCamera, targetLocation.id]
   );
 
   // Live QR decoding loop when cameraActive && mode === 'qr'
@@ -321,7 +270,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
         ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
         const code = jsQR(imageData.data, imageData.width, imageData.height, {
-          inversionAttempts: 'attemptBoth',
+          inversionAttempts: 'dontInvert',
         });
         if (code && code.data) {
           setQrDetectedToken(code.data);
@@ -407,36 +356,14 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
       return;
     }
     stopCamera();
+    setMimeType(file.type || 'image/jpeg');
     setScanResult(null);
     setError(null);
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result !== 'string') return;
-      const rawDataUrl = reader.result;
-      const img = new Image();
-      img.onload = () => {
-        const maxSide = 1280;
-        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
-        const targetW = Math.max(1, Math.round(img.width * scale));
-        const targetH = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = targetW;
-        canvas.height = targetH;
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.drawImage(img, 0, 0, targetW, targetH);
-          setMimeType('image/jpeg');
-          setPreviewDataUrl(canvas.toDataURL('image/jpeg', 0.85));
-        } else {
-          setMimeType(file.type || 'image/jpeg');
-          setPreviewDataUrl(rawDataUrl);
-        }
-      };
-      img.onerror = () => {
-        setMimeType(file.type || 'image/jpeg');
-        setPreviewDataUrl(rawDataUrl);
-      };
-      img.src = rawDataUrl;
+      if (typeof reader.result === 'string') {
+        setPreviewDataUrl(reader.result);
+      }
     };
     reader.readAsDataURL(file);
   };
@@ -498,7 +425,6 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
           imageBase64: previewDataUrl,
           mimeType,
           difficulty: difficultyToUse,
-          language,
           hintsUsed,
           streakDays: player?.streakDays || 1,
           playerCoords,
@@ -530,11 +456,11 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
         distanceMeters: data.distanceMeters,
       }).catch(() => {});
 
-      if (data.checkpointUnlocked && typeof data.xpAwarded === 'number' && data.xpAwarded > 0) {
+      if (data.checkpointUnlocked) {
         completeDailyChallenge('scanner');
         unlockCheckpoint({
           location: targetLocation,
-          xpAwarded: data.xpAwarded,
+          xpAwarded: typeof data.xpAwarded === 'number' ? data.xpAwarded : targetLocation.baseXp,
           stampCode: data.stampCode || targetLocation.stampCode,
           historyExplanation:
             data.historyExplanation || data.historicalSignificance || targetLocation.historySummary,
@@ -571,7 +497,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
               <Camera className="w-5 h-5 text-[#FFB800] shrink-0" />
             )}
             <h2 id="scanner-modal-title" className="text-base sm:text-lg font-bold break-words">
-              {mode === 'qr' ? t('scanner.qrTitle') : t('scanner.photoTitle')} — {displayTargetName}
+              {mode === 'qr' ? 'Checkpoint QR Check-In' : 'Photo Verification'} — {displayTargetName}
             </h2>
           </div>
           <button
@@ -580,7 +506,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
               stopCamera();
               onClose();
             }}
-            aria-label={t('common.close')}
+            aria-label="Close Landmark Scanner"
             className="p-1.5 rounded-lg hover:bg-black/10 dark:hover:bg-white/10 shrink-0"
           >
             <X className="w-5 h-5" />
@@ -601,18 +527,12 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
             <LocateFixed className="w-4 h-4 shrink-0" />
             <span>
               {isTargetUnlocked
-                ? t('scanner.gpsAlreadyVerified', { name: targetLocation.name })
+                ? `${targetLocation.name} is already photo-verified. Credits awarded once (duplicate rewards blocked).`
                 : !playerCoords
-                  ? t('scanner.gpsRequired', { radius: effectiveRadiusMeters })
+                  ? `Live GPS required. Photo attachment unlocks automatically once you are within ${effectiveRadiusMeters}m.`
                   : insideGeofence
-                    ? t('scanner.gpsInside', {
-                        radius: effectiveRadiusMeters,
-                        distance: liveDistanceMeters ?? 0,
-                      })
-                    : t('scanner.gpsOutside', {
-                        radius: effectiveRadiusMeters,
-                        distance: liveDistanceMeters ?? 0,
-                      })}
+                    ? `Inside ${effectiveRadiusMeters}m zone (${liveDistanceMeters}m away) — Photo attachment unlocked!`
+                    : `Currently ${liveDistanceMeters}m away — reach within ${effectiveRadiusMeters}m to unlock photo capture & gallery upload.`}
             </span>
           </div>
           {!isTargetUnlocked && (
@@ -622,11 +542,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
               onClick={requestLiveGps}
               className="px-3 py-1.5 rounded-lg bg-[#FFB800] text-[#030712] font-bold text-[11px] hover:bg-[#e5a600] disabled:opacity-60 whitespace-nowrap shrink-0"
             >
-              {lockingGps
-                ? t('scanner.locating')
-                : playerCoords
-                  ? t('scanner.refreshGps')
-                  : t('scanner.enableGps')}
+              {lockingGps ? 'Locating...' : playerCoords ? 'Refresh GPS' : 'Enable Live GPS'}
             </button>
           )}
         </div>
@@ -647,7 +563,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
             }`}
           >
             <Camera className="w-3.5 h-3.5" />
-            {t('scanner.photoTab')}
+            Photo Verification
           </button>
           <button
             type="button"
@@ -663,7 +579,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
             }`}
           >
             <QrCode className="w-3.5 h-3.5" />
-            {t('scanner.qrTab')}
+            Live QR Scanner
           </button>
         </div>
 
@@ -678,7 +594,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
               />
               <span>
                 <ShieldCheck className="w-3.5 h-3.5 inline mr-1 text-[#10B981]" />
-                {t('scanner.consent')}
+                I consent to verifying this destination photograph with Gemini Vision combined with my 100m GPS checkpoint coordinates.
               </span>
             </label>
 
@@ -705,25 +621,22 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
                   <>
                     <CheckCircle2 className="w-9 h-9 mx-auto text-[#10B981]" />
                     <p className="text-sm font-bold text-[#10B981]">
-                      {t('scanner.completedTitle')}
+                      Mystery Completed & Verified
                     </p>
                     <p className="text-xs text-[#030712]/70 dark:text-[#F5F1E8]/70 max-w-md mx-auto">
-                      {t('scanner.completedDesc', { name: targetLocation.name })}
+                      Credits and your badge progress stamp for {targetLocation.name} have already been recorded. Duplicate submissions are locked to keep rankings fair.
                     </p>
                   </>
                 ) : (
                   <>
                     <Lock className="w-9 h-9 mx-auto text-[#FFB800]" />
                     <p className="text-sm font-bold">
-                      {t('scanner.lockedTitle', { radius: effectiveRadiusMeters })}
+                      Photo Attachment Locked Outside {effectiveRadiusMeters}m
                     </p>
                     <p className="text-xs text-[#030712]/70 dark:text-[#F5F1E8]/70 max-w-md mx-auto">
                       {!playerCoords
-                        ? t('scanner.lockedNoGps', { radius: effectiveRadiusMeters })
-                        : t('scanner.lockedTooFar', {
-                            distance: liveDistanceMeters ?? 0,
-                            radius: effectiveRadiusMeters,
-                          })}
+                        ? `Enable Live GPS above so we can confirm you are within ${effectiveRadiusMeters} metres of the checkpoint.`
+                        : `You are currently ${liveDistanceMeters}m away. Walk, ride, or drive to within ${effectiveRadiusMeters}m using the map route to unlock Camera & Gallery upload.`}
                     </p>
                   </>
                 )}
@@ -746,7 +659,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
                         className="px-4 py-2 rounded-lg bg-[#FFB800] text-[#030712] text-xs font-bold inline-flex items-center gap-1.5"
                       >
                         <Camera className="w-3.5 h-3.5" />
-                        {t('scanner.capturePhoto')}
+                        Capture Photo
                       </button>
                       <button
                         type="button"
@@ -754,7 +667,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
                         className="px-3 py-2 rounded-lg border border-[#102E2A]/20 dark:border-white/20 text-xs font-semibold inline-flex items-center gap-1.5"
                       >
                         <StopCircle className="w-3.5 h-3.5 text-red-500" />
-                        {t('scanner.stopCamera')}
+                        Stop Camera
                       </button>
                     </div>
                   </div>
@@ -771,21 +684,21 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
                         onClick={() => void startLiveCamera()}
                         className="font-medium text-[#10B981] hover:underline"
                       >
-                        {t('scanner.liveCamera')}
+                        Live Camera
                       </button>
                       <button
                         type="button"
                         onClick={() => cameraFileInputRef.current?.click()}
                         className="font-medium text-[#FFB800] hover:underline"
                       >
-                        {t('scanner.cameraShot')}
+                        Camera Shot
                       </button>
                       <button
                         type="button"
                         onClick={() => galleryFileInputRef.current?.click()}
                         className="font-medium text-[#8B5CF6] hover:underline"
                       >
-                        {t('scanner.pickGallery')}
+                        Pick from Gallery
                       </button>
                     </div>
                   </div>
@@ -793,7 +706,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
                   <div className="space-y-3 py-2">
                     <Upload className="w-8 h-8 mx-auto text-[#10B981]" />
                     <p className="text-sm font-medium">
-                      {t('scanner.readyPrompt', { radius: effectiveRadiusMeters })}
+                      You’re within {effectiveRadiusMeters}m! Capture a live photo or choose one from your gallery
                     </p>
                     <div className="flex flex-wrap items-center justify-center gap-2">
                       <button
@@ -802,7 +715,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
                         className="px-3.5 py-2 rounded-lg bg-[#FFB800] text-[#030712] text-xs font-bold inline-flex items-center gap-1.5"
                       >
                         <Video className="w-3.5 h-3.5" />
-                        {t('scanner.liveCamera')}
+                        Live Camera
                       </button>
                       <button
                         type="button"
@@ -810,7 +723,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
                         className="px-3.5 py-2 rounded-lg bg-[#102E2A] text-[#F5F1E8] dark:bg-white/15 text-xs font-semibold inline-flex items-center gap-1.5"
                       >
                         <Camera className="w-3.5 h-3.5" />
-                        {t('scanner.cameraShot')}
+                        Camera Shot
                       </button>
                       <button
                         type="button"
@@ -818,7 +731,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
                         className="px-3.5 py-2 rounded-lg border border-[#102E2A]/25 dark:border-white/20 text-xs font-semibold inline-flex items-center gap-1.5 hover:bg-black/5 dark:hover:bg-white/10"
                       >
                         <ImagePlus className="w-3.5 h-3.5 text-[#10B981]" />
-                        {t('scanner.uploadGallery')}
+                        Upload from Gallery
                       </button>
                     </div>
                   </div>
@@ -838,7 +751,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
               onClick={handleAnalyzePhoto}
               className="w-full py-2.5 rounded-lg bg-[#10B981] text-[#030712] font-semibold text-sm hover:bg-[#0ea572] disabled:opacity-50 transition-colors"
             >
-              {scanning ? t('scanner.verifyingPhoto') : t('scanner.verifyClaimBtn')}
+              {scanning ? 'Verifying Location Photo...' : 'Verify Photo & Claim Credits'}
             </button>
           </div>
         ) : (
@@ -862,7 +775,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
                     className="w-full max-h-64 rounded-lg bg-black object-cover"
                   />
                   <p className="text-xs text-[#10B981] font-medium">
-                    {t('scanner.qrLiveHint')}
+                    Point your camera at the checkpoint plaque QR code...
                   </p>
                   <button
                     type="button"
@@ -870,14 +783,14 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
                     className="px-3 py-1.5 rounded-lg border border-[#102E2A]/20 dark:border-white/20 text-xs font-semibold inline-flex items-center gap-1.5"
                   >
                     <StopCircle className="w-3.5 h-3.5 text-red-500" />
-                    {t('scanner.stopCamera')}
+                    Stop Camera
                   </button>
                 </div>
               ) : (
                 <div className="space-y-3 py-3">
                   <QrCode className="w-8 h-8 mx-auto text-[#FFB800]" />
                   <p className="text-sm font-medium">
-                    {t('scanner.qrIdleHint', { name: displayTargetName })}
+                    Scan the heritage plaque QR code at {displayTargetName}
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2">
                     <button
@@ -886,7 +799,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
                       className="px-4 py-2 rounded-lg bg-[#FFB800] text-[#030712] text-xs font-bold inline-flex items-center gap-1.5"
                     >
                       <Video className="w-3.5 h-3.5" />
-                      {t('scanner.openQrCamera')}
+                      Open Camera QR Scanner
                     </button>
                     <button
                       type="button"
@@ -894,7 +807,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
                       className="px-4 py-2 rounded-lg bg-[#102E2A] text-[#F5F1E8] dark:bg-white/15 text-xs font-semibold inline-flex items-center gap-1.5"
                     >
                       <Upload className="w-3.5 h-3.5" />
-                      {t('scanner.decodeQrImage')}
+                      Decode QR Image
                     </button>
                   </div>
                 </div>
@@ -909,7 +822,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
 
             {qrDetectedToken && (
               <div className="p-3 rounded-lg bg-[#102E2A]/10 dark:bg-white/5 text-xs font-mono-tabular">
-                QR: <strong>{qrDetectedToken}</strong>
+                Detected QR payload: <strong>{qrDetectedToken}</strong>
               </div>
             )}
           </div>
@@ -932,7 +845,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
                 disabled={scanning}
                 className="px-2.5 py-1 rounded-md bg-red-500 text-white text-[11px] font-semibold hover:bg-red-600 disabled:opacity-50 shrink-0"
               >
-                {scanning ? t('common.retrying') : t('scanner.retryScan')}
+                {scanning ? 'Retrying...' : 'Retry Scan'}
               </button>
             )}
           </div>
@@ -941,19 +854,17 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
         {scanResult && mode === 'photo' && (
           <div className="mt-4 p-3.5 sm:p-4 rounded-xl bg-white dark:bg-[#030712] border border-[#102E2A]/15 dark:border-white/15 space-y-2 text-xs">
             <div className="flex flex-wrap items-center justify-between gap-1.5 font-semibold text-sm">
-              <span className="min-w-0">
-                {t('scanner.detected', { name: scanResult.detectedLandmark })}
-              </span>
+              <span className="min-w-0">Detected: {scanResult.detectedLandmark}</span>
               <span className="font-mono-tabular text-[#FFB800] shrink-0">
-                {t('scanner.confidence', { pct: scanResult.confidence })}
+                {scanResult.confidence}% confidence
               </span>
             </div>
             <p className="text-[#030712]/80 dark:text-[#F5F1E8]/80">{scanResult.feedback}</p>
             <p className="text-[#030712]/80 dark:text-[#F5F1E8]/80">
-              <strong>{t('scanner.historyLabel')}</strong> {scanResult.historicalSignificance}
+              <strong>History:</strong> {scanResult.historicalSignificance}
             </p>
             <p className="text-[#030712]/80 dark:text-[#F5F1E8]/80">
-              <strong>{t('scanner.cultureLabel')}</strong> {scanResult.culturalInformation}
+              <strong>Culture:</strong> {scanResult.culturalInformation}
             </p>
             <div className="pt-2 flex items-center gap-2 font-semibold">
               <CheckCircle2
@@ -963,8 +874,8 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
               />
               <span>
                 {scanResult.checkpointUnlocked
-                  ? `+${scanResult.xpAwarded ?? targetLocation.baseXp} ${t('common.creditsUnit')}`
-                  : t('scanner.retryScan')}
+                  ? `Photo verified! Earned +${scanResult.xpAwarded ?? targetLocation.baseXp} Credits & unlocked your mystery badge progress.`
+                  : 'Submitted photo did not match this mystery checkpoint yet. Try another clear angle at the landmark.'}
               </span>
             </div>
           </div>

@@ -409,27 +409,6 @@ export class WorldDataStore {
     this.save();
     return this.state.submissions;
   }
-
-  resetAllUsers(): {
-    clearedLeaderboard: number;
-    clearedTeams: number;
-    clearedSubmissions: number;
-    clearedClaimedAccounts: number;
-  } {
-    const summary = {
-      clearedLeaderboard: this.state.leaderboard.length,
-      clearedTeams: this.state.teams.length,
-      clearedSubmissions: this.state.submissions.length,
-      clearedClaimedAccounts: Object.keys(this.state.claimedCheckpoints || {}).length,
-    };
-    this.state.leaderboard = [];
-    this.state.teams = [];
-    this.state.submissions = [];
-    this.state.claimedCheckpoints = {};
-    this.rapidAttempts.clear();
-    this.save();
-    return summary;
-  }
 }
 
 export const worldStore = new WorldDataStore();

@@ -31,7 +31,6 @@ import { DARJEELING_LOCATIONS } from '../data/darjeelingLocations';
 import {
   refreshFirebaseUser,
   resendVerificationEmail,
-  resetAllUsersInFirestore,
   resolveAdminStatus,
   signOutFirebase,
 } from '../lib/firebase';
@@ -141,11 +140,6 @@ export const AdminDashboard: React.FC = () => {
     logoutPlayer,
     selectLocation,
     setActiveView,
-    setLeaderboard,
-    setSuspiciousLogs,
-    setStamps,
-    setUnlockedClues,
-    setTeam,
   } = useQuestStore();
 
   const [tab, setTab] = useState<AdminTab>('locations');
@@ -194,11 +188,6 @@ export const AdminDashboard: React.FC = () => {
   const [securityFilter, setSecurityFilter] = useState<'all' | 'flagged' | 'cleared'>('all');
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [checkingAuth, setCheckingAuth] = useState(false);
-
-  // Explorer Reset State
-  const [confirmResetUsersPending, setConfirmResetUsersPending] = useState(false);
-  const [resettingUsers, setResettingUsers] = useState(false);
-  const [resetUsersNotice, setResetUsersNotice] = useState<string | null>(null);
 
   const generatedPassportId = useMemo(
     () => generatePassportId(`${passportSeed}:${passportName.trim() || 'explorer'}`),
@@ -717,46 +706,6 @@ export const AdminDashboard: React.FC = () => {
       defaultHints: previewHints.length > 0 ? previewHints : loc.defaultHints,
     });
     setRiddleSavedNotice(`Saved ${previewDiff} riddle to "${loc.name}".`);
-  };
-
-  const handleResetAllUsers = async () => {
-    setResettingUsers(true);
-    setResetUsersNotice(null);
-    try {
-      const serverRes = await fetch('/api/admin/reset-users', { method: 'POST' });
-      const serverData = (await serverRes.json().catch(() => ({}))) as {
-        ok?: boolean;
-        error?: string;
-      };
-      if (!serverRes.ok || !serverData.ok) {
-        throw new Error(serverData.error || 'Server user reset failed.');
-      }
-
-      const fsRes = await resetAllUsersInFirestore();
-      setLeaderboard([]);
-      setSuspiciousLogs([]);
-      setStamps([]);
-      setUnlockedClues({});
-      setTeam(null);
-      if (player) {
-        setAuthenticatedPlayer({
-          ...player,
-          xp: 0,
-          level: 1,
-          welcomeBonusClaimed: false,
-          teamId: undefined,
-          teamName: undefined,
-        });
-      }
-      setConfirmResetUsersPending(false);
-      setResetUsersNotice(
-        `Reset complete: cleared leaderboard, teams, submissions, and ${fsRes.deletedUsers} Firestore user profiles (${fsRes.deletedRecords} records).`
-      );
-    } catch (err) {
-      setResetUsersNotice(err instanceof Error ? err.message : 'Unable to reset explorer accounts.');
-    } finally {
-      setResettingUsers(false);
-    }
   };
 
   const filteredLocations = locations.filter((l) => {
@@ -1923,51 +1872,6 @@ export const AdminDashboard: React.FC = () => {
                 ))}
               </div>
             )}
-
-            <div className="pt-4 border-t border-[#102E2A]/10 dark:border-white/10 space-y-2.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs font-bold text-red-500">Reset All Explorer Accounts &amp; Progress</p>
-                  <p className="text-[11px] text-[#030712]/65 dark:text-[#F5F1E8]/65">
-                    Clears all rankings, teams, progress, and Firestore user profiles while preserving destinations &amp; events.
-                  </p>
-                </div>
-                {!confirmResetUsersPending ? (
-                  <button
-                    type="button"
-                    onClick={() => setConfirmResetUsersPending(true)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-500/15 text-red-500 border border-red-500/30 text-xs font-semibold hover:bg-red-500/25 whitespace-nowrap shrink-0"
-                  >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Reset All Users</span>
-                  </button>
-                ) : (
-                  <div className="flex items-center gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={resettingUsers}
-                      onClick={() => void handleResetAllUsers()}
-                      className="px-3 py-1.5 rounded-lg bg-red-500 text-white text-xs font-bold hover:bg-red-600 disabled:opacity-60 whitespace-nowrap"
-                    >
-                      {resettingUsers ? 'Resetting...' : 'Confirm Full Reset'}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={resettingUsers}
-                      onClick={() => setConfirmResetUsersPending(false)}
-                      className="px-2.5 py-1.5 rounded-lg border border-[#102E2A]/20 dark:border-white/15 text-xs font-semibold whitespace-nowrap"
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                )}
-              </div>
-              {resetUsersNotice && (
-                <p className="text-xs text-[#10B981] bg-[#10B981]/10 border border-[#10B981]/25 rounded-lg px-3 py-2">
-                  {resetUsersNotice}
-                </p>
-              )}
-            </div>
           </div>
         </div>
       )}

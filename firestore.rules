@@ -1,4 +1,4 @@
-rules_version = '2';
+﻿rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     match /{document=**} {
@@ -223,13 +223,17 @@ service cloud.firestore {
 
     function isValidTeam(data, teamId) {
       return data.keys().hasAll(['id', 'name', 'leaderUid', 'totalXp', 'createdAt'])
-        && data.keys().hasOnly(['id', 'name', 'leaderUid', 'totalXp', 'createdAt'])
+        && data.keys().hasOnly(['id', 'code', 'name', 'leaderUid', 'members', 'memberUids', 'totalXp', 'createdAt', 'updatedAt'])
         && data.id == teamId
         && isValidId(data.id)
+        && (!('code' in data) || (data.code is string && data.code.size() >= 3 && data.code.size() <= 32))
         && data.name is string && data.name.size() >= 2 && data.name.size() <= 64
         && isValidId(data.leaderUid)
+        && (!('members' in data) || (data.members is list && data.members.size() <= 30))
+        && (!('memberUids' in data) || (data.memberUids is list && data.memberUids.size() <= 30))
         && data.totalXp is int && data.totalXp >= 0 && data.totalXp <= 10000000
-        && data.createdAt is timestamp;
+        && data.createdAt is timestamp
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
     function isValidEvent(data, eventId) {
@@ -477,11 +481,11 @@ service cloud.firestore {
 
     match /teams/{teamId} {
       allow get: if isValidId(teamId) && isSignedIn();
-      allow list: if isSignedIn() && (resource.data.leaderUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn();
       allow create: if isValidId(teamId) && isSignedIn() && isValidTeam(incoming(), teamId) && incoming().leaderUid == request.auth.uid && incoming().createdAt == request.time;
-      allow update: if isValidId(teamId) && isValidTeam(incoming(), teamId) && (
+      allow update: if isValidId(teamId) && isSignedIn() && isValidTeam(incoming(), teamId) && (
         isAdmin() ||
-        (isSignedIn() && existing().leaderUid == request.auth.uid && incoming().leaderUid == existing().leaderUid && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'totalXp']))
+        (incoming().leaderUid == existing().leaderUid && incoming().createdAt == existing().createdAt && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'members', 'memberUids', 'totalXp', 'updatedAt']))
       );
       allow delete: if isValidId(teamId) && isAdmin();
     }

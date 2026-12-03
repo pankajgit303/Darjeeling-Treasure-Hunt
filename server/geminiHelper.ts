@@ -128,16 +128,6 @@ export function parseGeminiApiError(err: unknown): ParsedGeminiError {
     };
   }
 
-  if (numericCode === 400 || upstreamStatus === 'INVALID_ARGUMENT') {
-    return {
-      statusCode: 400,
-      code: 'GEMINI_INVALID_REQUEST',
-      userMessage: rawMessage || 'Gemini rejected the request payload.',
-      retryable: false,
-      upstreamStatus: upstreamStatus || 'INVALID_ARGUMENT',
-    };
-  }
-
   if (
     normalized.includes('ECONNRESET') ||
     normalized.includes('ETIMEDOUT') ||
@@ -167,7 +157,6 @@ export function parseGeminiApiError(err: unknown): ParsedGeminiError {
 
 export interface RetryOptions {
   maxPrimaryAttempts?: number;
-  maxFallbackAttempts?: number;
   baseDelayMs?: number;
   fallbackModel?: string | null;
   sleep?: (ms: number) => Promise<void>;
@@ -182,7 +171,6 @@ export async function generateContentWithRetry(
 ): Promise<GenerateContentResponse> {
   const {
     maxPrimaryAttempts = 3,
-    maxFallbackAttempts = 2,
     baseDelayMs = 450,
     fallbackModel = FALLBACK_GEMINI_MODEL,
     sleep = defaultSleep,
@@ -215,50 +203,15 @@ export async function generateContentWithRetry(
     fallbackModel !== params.model &&
     (parsedAfterPrimary.retryable || parsedAfterPrimary.code === 'MODEL_NOT_FOUND')
   ) {
-    for (let attempt = 0; attempt < maxFallbackAttempts; attempt++) {
-      try {
-        return await ai.models.generateContent({
-          ...params,
-          model: fallbackModel,
-        });
-      } catch (fallbackErr) {
-        lastError = fallbackErr;
-        const parsedFallback = parseGeminiApiError(fallbackErr);
-        if (!parsedFallback.retryable || attempt >= maxFallbackAttempts - 1) {
-          break;
-        }
-        const jitter = Math.floor(Math.random() * 120);
-        await sleep(baseDelayMs * Math.pow(2, attempt) + jitter);
-      }
+    try {
+      return await ai.models.generateContent({
+        ...params,
+        model: fallbackModel,
+      });
+    } catch (fallbackErr) {
+      lastError = fallbackErr;
     }
   }
 
   throw lastError;
-}
-
-export function safeParseGeminiJson<T>(rawText: string | undefined | null): T | null {
-  if (!rawText || typeof rawText !== 'string') return null;
-  let cleaned = rawText.trim();
-  if (!cleaned) return null;
-
-  // Strip optional ```json ... ``` markdown fences
-  const fenceMatch = cleaned.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  if (fenceMatch && fenceMatch[1]) {
-    cleaned = fenceMatch[1].trim();
-  }
-
-  try {
-    return JSON.parse(cleaned) as T;
-  } catch {
-    const firstBrace = cleaned.indexOf('{');
-    const lastBrace = cleaned.lastIndexOf('}');
-    if (firstBrace !== -1 && lastBrace > firstBrace) {
-      try {
-        return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)) as T;
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  }
 }

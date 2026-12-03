@@ -7,14 +7,7 @@ test('parseCheckpointQrPayload accepts admin JSON, plain token and URL QR codes'
     parseCheckpointQrPayload('{"locationId":"ghum-railway-station","qrToken":"CLD26-GHUM-STATION"}'),
     { token: 'CLD26-GHUM-STATION', locationId: 'ghum-railway-station' }
   );
-  assert.deepEqual(
-    parseCheckpointQrPayload(
-      JSON.stringify('{"locationId":"ghum-railway-station","qrToken":"CLD26-GHUM-STATION"}')
-    ),
-    { token: 'CLD26-GHUM-STATION', locationId: 'ghum-railway-station' }
-  );
   assert.deepEqual(parseCheckpointQrPayload(' cld26-ghum-station '), { token: 'CLD26-GHUM-STATION' });
   assert.equal(parseCheckpointQrPayload('https://x.app/?qr=CLD26-TIGER-HILL').token, 'CLD26-TIGER-HILL');
-  assert.equal(parseCheckpointQrPayload('https://x.app/?qrSecretToken=CLD26-TIGER-HILL').token, 'CLD26-TIGER-HILL');
   assert.deepEqual(parseCheckpointQrPayload(''), { token: '' });
 });

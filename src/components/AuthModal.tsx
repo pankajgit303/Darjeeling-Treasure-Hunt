@@ -11,6 +11,7 @@ import {
 import { useTranslation } from '../i18n/useTranslation';
 import {
   buildProfileFromFirebaseUser,
+  fetchTeamFromFirestore,
   fetchTodayDailyChallengesFromFirestore,
   fetchUnlockedCluesFromFirestore,
   fetchUserProgressFromFirestore,
@@ -111,14 +112,18 @@ export const AuthModal: React.FC = () => {
       void seedDefaultLocationsIfEmptyInFirestore(locations).catch(() => {});
     }
     try {
-      const [savedStamps, unlockedClues, completedDailyIds] = await Promise.all([
+      const [savedStamps, unlockedClues, completedDailyIds, fetchedTeam] = await Promise.all([
         fetchUserProgressFromFirestore(user.uid, locations),
         fetchUnlockedCluesFromFirestore(user.uid).catch(() => ({})),
         fetchTodayDailyChallengesFromFirestore(user.uid).catch(() => []),
+        hydrated.teamId ? fetchTeamFromFirestore(hydrated.teamId).catch(() => null) : Promise.resolve(null),
       ]);
       setStamps(savedStamps);
       setUnlockedClues(unlockedClues);
       setCompletedDailyChallengeIds(completedDailyIds);
+      if (fetchedTeam) {
+        useQuestStore.getState().setTeam(fetchedTeam);
+      }
     } catch {
       // Keep hydrated stamps on transient network error
     }

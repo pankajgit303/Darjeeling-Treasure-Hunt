@@ -20,6 +20,7 @@ import { TreasureUnlockModal } from './components/TreasureUnlockModal';
 import {
   auth,
   buildProfileFromFirebaseUser,
+  fetchTeamFromFirestore,
   fetchTodayDailyChallengesFromFirestore,
   fetchUnlockedCluesFromFirestore,
   fetchUserProgressFromFirestore,
@@ -198,14 +199,18 @@ export default function App() {
               void seedDefaultLocationsIfEmptyInFirestore(useQuestStore.getState().locations).catch(() => {});
             }
             const locs = useQuestStore.getState().locations;
-            const [stamps, unlockedClues, completedDailyIds] = await Promise.all([
+            const [stamps, unlockedClues, completedDailyIds, fetchedTeam] = await Promise.all([
               fetchUserProgressFromFirestore(fbUser.uid, locs),
               fetchUnlockedCluesFromFirestore(fbUser.uid).catch(() => ({})),
               fetchTodayDailyChallengesFromFirestore(fbUser.uid).catch(() => []),
+              hydrated.teamId ? fetchTeamFromFirestore(hydrated.teamId).catch(() => null) : Promise.resolve(null),
             ]);
             setStamps(stamps);
             useQuestStore.getState().setUnlockedClues(unlockedClues);
             useQuestStore.getState().setCompletedDailyChallengeIds(completedDailyIds);
+            if (fetchedTeam) {
+              useQuestStore.getState().setTeam(fetchedTeam);
+            }
           })
           .catch(() => {});
       });

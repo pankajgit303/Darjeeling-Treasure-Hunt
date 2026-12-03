@@ -12,14 +12,19 @@ import {
   awardMysteryCreditsInFirestore,
   claimWelcomeCreditsInFirestore,
   clearCustomLocationsInFirestore,
+  createTeamInFirestore,
   deleteEventFromFirestore,
   deleteLocationFromFirestore,
+  fetchTeamFromFirestore,
   formatFirebaseAuthError,
+  joinTeamInFirestore,
+  leaveTeamInFirestore,
   purchaseClueWithCreditsInFirestore,
   resetLocationsInFirestore,
   syncEventToFirestore,
   syncLocationToFirestore,
   syncStampAndLeaderboardToFirestore,
+  syncTeamMemberXpInFirestore,
   syncTeamToFirestore,
   syncUserProfileToFirestore,
   updateFirebaseDisplayName,
@@ -131,6 +136,8 @@ interface QuestStoreState {
   updateUsernameAndAvatar: (username: string, avatarUrl?: string) => void;
   createTeam: (teamName: string) => Promise<{ ok: boolean; error?: string }>;
   joinTeam: (inviteCode: string) => Promise<{ ok: boolean; error?: string }>;
+  leaveTeam: () => Promise<void>;
+  refreshTeam: () => Promise<void>;
 
   selectLocation: (locationId: string) => void;
   setActiveRiddle: (riddle: ActiveRiddleState) => void;
@@ -696,7 +703,9 @@ export const useQuestStore = create<QuestStoreState>()(
 
       createTeam: async (teamName) => {
         const clean = teamName.trim().slice(0, 48);
-        if (!clean) return { ok: false, error: 'Please enter a squad name.' };
+        if (clean.length < 2) {
+          return { ok: false, error: 'Enter a squad name (at least 2 characters).' };
+        }
         const state = get();
         if (!state.player) {
           set({ authModalOpen: true });
@@ -705,35 +714,62 @@ export const useQuestStore = create<QuestStoreState>()(
         const username = state.player.username;
         const xp = state.player.xp || 0;
 
-        try {
-          const res = await fetch('/api/teams/create', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name: clean, username, xp }),
-          });
-          const data = (await res.json()) as { team?: TeamInfo; error?: string };
-          if (!res.ok || !data.team) {
-            return { ok: false, error: data.error || 'Could not create squad.' };
+        let createdTeam: TeamInfo | null = null;
+        let firestoreErrMsg: string | null = null;
+
+        if (auth.currentUser && !state.player.isGuest) {
+          try {
+            createdTeam = await createTeamInFirestore({ name: clean, username, xp });
+          } catch (err) {
+            firestoreErrMsg = formatFirebaseAuthError(err);
           }
-          const createdTeam = data.team;
-          const nextPlayer: PlayerProfile = {
-            ...state.player,
-            adventureMode: 'Team Adventure',
-            teamId: createdTeam.id,
-            teamName: createdTeam.name,
-          };
-          set({ team: createdTeam, player: nextPlayer });
-          void syncTeamToFirestore(createdTeam).catch(() => {});
-          void syncUserProfileToFirestore(nextPlayer, { preferIncomingSettings: true }).catch(() => {});
-          return { ok: true };
-        } catch {
-          return { ok: false, error: 'Unable to reach squad server.' };
         }
+
+        if (!createdTeam) {
+          try {
+            const res = await fetch('/api/teams/create', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name: clean, username, xp }),
+            });
+            const data = (await res.json()) as { team?: TeamInfo; error?: string };
+            if (res.ok && data.team) {
+              createdTeam = {
+                ...data.team,
+                leaderUid: state.player.uid,
+                memberUids: [state.player.uid],
+              };
+              if (auth.currentUser && !state.player.isGuest) {
+                void syncTeamToFirestore(createdTeam).catch(() => {});
+              }
+            } else if (!firestoreErrMsg) {
+              firestoreErrMsg = data.error || 'Could not create squad.';
+            }
+          } catch {
+            if (!firestoreErrMsg) {
+              firestoreErrMsg = 'Unable to reach squad server.';
+            }
+          }
+        }
+
+        if (!createdTeam) {
+          return { ok: false, error: firestoreErrMsg || 'Could not create squad.' };
+        }
+
+        const nextPlayer: PlayerProfile = {
+          ...state.player,
+          adventureMode: 'Team Adventure',
+          teamId: createdTeam.id,
+          teamName: createdTeam.name,
+        };
+        set({ team: createdTeam, player: nextPlayer });
+        void syncUserProfileToFirestore(nextPlayer, { preferIncomingSettings: true }).catch(() => {});
+        return { ok: true };
       },
 
       joinTeam: async (inviteCode) => {
         const clean = inviteCode.trim().slice(0, 48);
-        if (!clean) return { ok: false, error: 'Enter an invite code (e.g. DARJ-1234).' };
+        if (!clean) return { ok: false, error: 'Enter an invite code (e.g. CLD-1234).' };
         const state = get();
         if (!state.player) {
           set({ authModalOpen: true });
@@ -742,28 +778,80 @@ export const useQuestStore = create<QuestStoreState>()(
         const username = state.player.username;
         const xp = state.player.xp || 0;
 
-        try {
-          const res = await fetch('/api/teams/join', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ code: clean, username, xp }),
-          });
-          const data = (await res.json()) as { team?: TeamInfo; error?: string };
-          if (!res.ok || !data.team) {
-            return { ok: false, error: data.error || 'Squad invite code not found.' };
+        let joinedTeam: TeamInfo | null = null;
+        let errMsg: string | null = null;
+
+        if (auth.currentUser && !state.player.isGuest) {
+          try {
+            joinedTeam = await joinTeamInFirestore({ codeOrName: clean, username, xp });
+          } catch (err) {
+            errMsg = formatFirebaseAuthError(err);
           }
-          const joinedTeam = data.team;
-          const nextPlayer: PlayerProfile = {
-            ...state.player,
-            adventureMode: 'Team Adventure',
-            teamId: joinedTeam.id,
-            teamName: joinedTeam.name,
-          };
-          set({ team: joinedTeam, player: nextPlayer });
-          void syncUserProfileToFirestore(nextPlayer, { preferIncomingSettings: true }).catch(() => {});
-          return { ok: true };
-        } catch {
-          return { ok: false, error: 'Unable to reach squad server.' };
+        }
+
+        if (!joinedTeam) {
+          try {
+            const res = await fetch('/api/teams/join', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ code: clean, username, xp }),
+            });
+            const data = (await res.json()) as { team?: TeamInfo; error?: string };
+            if (res.ok && data.team) {
+              joinedTeam = data.team;
+            } else if (!errMsg) {
+              errMsg = data.error || 'No squad found matching that invite code.';
+            }
+          } catch {
+            if (!errMsg) {
+              errMsg = 'Unable to reach squad server.';
+            }
+          }
+        }
+
+        if (!joinedTeam) {
+          return { ok: false, error: errMsg || 'Squad invite code not found.' };
+        }
+
+        const nextPlayer: PlayerProfile = {
+          ...state.player,
+          adventureMode: 'Team Adventure',
+          teamId: joinedTeam.id,
+          teamName: joinedTeam.name,
+        };
+        set({ team: joinedTeam, player: nextPlayer });
+        void syncUserProfileToFirestore(nextPlayer, { preferIncomingSettings: true }).catch(() => {});
+        return { ok: true };
+      },
+
+      leaveTeam: async () => {
+        const state = get();
+        const currentTeam = state.team;
+        const currentPlayer = state.player;
+        if (!currentPlayer) return;
+        const nextPlayer: PlayerProfile = {
+          ...currentPlayer,
+          adventureMode: 'Solo Adventure',
+          teamId: undefined,
+          teamName: undefined,
+        };
+        set({ team: null, player: nextPlayer });
+        if (currentTeam && auth.currentUser && !currentPlayer.isGuest) {
+          await leaveTeamInFirestore({
+            teamId: currentTeam.id,
+            username: currentPlayer.username,
+            xp: currentPlayer.xp || 0,
+          }).catch(() => {});
+        }
+      },
+
+      refreshTeam: async () => {
+        const state = get();
+        const teamId = state.team?.id || state.player?.teamId;
+        if (!teamId || !auth.currentUser || state.player?.isGuest) return;
+        const fresh = await fetchTeamFromFirestore(teamId);
+        if (fresh) {
+          set({ team: fresh });
         }
       },
 
@@ -870,6 +958,12 @@ export const useQuestStore = create<QuestStoreState>()(
           pendingCreditSyncCount += 1;
           void awardMysteryCreditsInFirestore({ profile: updatedPlayer, stamp: newStamp })
             .then((txRes) => {
+              if (!txRes.alreadyAwarded && gainedXp > 0 && get().team?.id) {
+                void syncTeamMemberXpInFirestore({
+                  teamId: get().team!.id,
+                  deltaXp: gainedXp,
+                }).catch(() => {});
+              }
               const shouldReconcileBalance = txRes.alreadyAwarded || pendingCreditSyncCount <= 1;
               if (shouldReconcileBalance) {
                 const latest = get();
@@ -992,6 +1086,9 @@ export const useQuestStore = create<QuestStoreState>()(
         set({
           dailyChallenges: nextChallenges,
           player: updatedPlayer,
+          team: state.team
+            ? { ...state.team, totalXp: state.team.totalXp + bonus }
+            : state.team,
         });
 
         if (!updatedPlayer.isGuest && auth.currentUser) {
@@ -1004,6 +1101,12 @@ export const useQuestStore = create<QuestStoreState>()(
             amount,
           })
             .then((txRes) => {
+              if (!txRes.alreadyAwarded && get().team?.id) {
+                void syncTeamMemberXpInFirestore({
+                  teamId: get().team!.id,
+                  deltaXp: amount,
+                }).catch(() => {});
+              }
               if (txRes.alreadyAwarded || pendingCreditSyncCount <= 1) {
                 const latest = get();
                 if (latest.player && latest.player.uid === updatedPlayer.uid) {

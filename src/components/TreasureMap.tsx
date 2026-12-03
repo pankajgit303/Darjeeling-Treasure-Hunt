@@ -39,8 +39,7 @@ import {
 } from 'lucide-react';
 import { DARJEELING_LOCATIONS } from '../data/darjeelingLocations';
 import { useQuestStore } from '../store/questStore';
-import { useTranslation } from '../i18n/useTranslation';
-import { Coordinates, DestinationLocation, LanguageCode } from '../types/quest';
+import { Coordinates, DestinationLocation } from '../types/quest';
 import { calculateDistanceMeters, formatDistance } from '../utils/questLogic';
 import { OnlineLeafletMap, OnlineNearbyPin } from './OnlineLeafletMap';
 
@@ -479,19 +478,17 @@ const RouteOverlay: React.FC<RouteOverlayProps> = ({
 
 interface PlaceLookupHelperProps {
   selectedLocation: DestinationLocation;
-  language: LanguageCode;
   onPlaceLoaded: (locId: string, info: PlaceEnrichment | null) => void;
 }
 
-const PlaceLookupHelper: React.FC<PlaceLookupHelperProps> = ({ selectedLocation, language, onPlaceLoaded }) => {
+const PlaceLookupHelper: React.FC<PlaceLookupHelperProps> = ({ selectedLocation, onPlaceLoaded }) => {
   const placesLib = useMapsLibrary('places') as unknown as MapsPlacesLibrary | null;
   const cacheRef = useRef<Record<string, PlaceEnrichment | null>>({});
 
   useEffect(() => {
     if (!placesLib?.Place?.searchByText) return;
-    const cacheKey = `${selectedLocation.id}:${language}`;
-    if (Object.prototype.hasOwnProperty.call(cacheRef.current, cacheKey)) {
-      onPlaceLoaded(selectedLocation.id, cacheRef.current[cacheKey]);
+    if (Object.prototype.hasOwnProperty.call(cacheRef.current, selectedLocation.id)) {
+      onPlaceLoaded(selectedLocation.id, cacheRef.current[selectedLocation.id]);
       return;
     }
 
@@ -509,7 +506,7 @@ const PlaceLookupHelper: React.FC<PlaceLookupHelperProps> = ({ selectedLocation,
       ],
       locationBias: toLatLng(selectedLocation.coords),
       maxResultCount: 1,
-      language,
+      language: 'en',
       region: 'IN',
       internalUsageAttributionIds: INTERNAL_ATTRIBUTION_IDS,
     })
@@ -517,7 +514,7 @@ const PlaceLookupHelper: React.FC<PlaceLookupHelperProps> = ({ selectedLocation,
         if (cancelled) return;
         const p = res.places?.[0];
         if (!p) {
-          cacheRef.current[cacheKey] = null;
+          cacheRef.current[selectedLocation.id] = null;
           onPlaceLoaded(selectedLocation.id, null);
           return;
         }
@@ -533,13 +530,13 @@ const PlaceLookupHelper: React.FC<PlaceLookupHelperProps> = ({ selectedLocation,
             providerURI: a.providerURI ?? undefined,
           })),
         };
-        cacheRef.current[cacheKey] = info;
+        cacheRef.current[selectedLocation.id] = info;
         onPlaceLoaded(selectedLocation.id, info);
       })
       .catch((err: unknown) => {
         triggerQuotaNoticeIfNeeded(err);
         if (!cancelled) {
-          cacheRef.current[cacheKey] = null;
+          cacheRef.current[selectedLocation.id] = null;
           onPlaceLoaded(selectedLocation.id, null);
         }
       });
@@ -547,7 +544,7 @@ const PlaceLookupHelper: React.FC<PlaceLookupHelperProps> = ({ selectedLocation,
     return () => {
       cancelled = true;
     };
-  }, [placesLib, selectedLocation, language, onPlaceLoaded]);
+  }, [placesLib, selectedLocation, onPlaceLoaded]);
 
   return null;
 };
@@ -556,7 +553,6 @@ interface NearbyPlacesBridgeProps {
   center: LatLngPoint;
   category: NearbyCategory;
   searchQuery: string;
-  language: LanguageCode;
   onSuggestionsChanged: (items: Array<{ id: string; text: string; select: () => Promise<void> }>) => void;
   onNearbyPinsLoaded: (pins: NearbyPlacePin[], statusMsg: string | null) => void;
   onSearchPinSelected: (pin: NearbyPlacePin) => void;
@@ -566,7 +562,6 @@ const NearbyPlacesBridge: React.FC<NearbyPlacesBridgeProps> = ({
   center,
   category,
   searchQuery,
-  language,
   onSuggestionsChanged,
   onNearbyPinsLoaded,
   onSearchPinSelected,
@@ -594,7 +589,7 @@ const NearbyPlacesBridge: React.FC<NearbyPlacesBridgeProps> = ({
       },
       includedPrimaryTypes,
       maxResultCount: 6,
-      language,
+      language: 'en',
       internalUsageAttributionIds: INTERNAL_ATTRIBUTION_IDS,
     })
       .then((res) => {
@@ -633,7 +628,7 @@ const NearbyPlacesBridge: React.FC<NearbyPlacesBridgeProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [placesLib, category, center.lat, center.lng, language, onNearbyPinsLoaded]);
+  }, [placesLib, category, center.lat, center.lng, onNearbyPinsLoaded]);
 
   useEffect(() => {
     const trimmed = searchQuery.trim();
@@ -653,7 +648,7 @@ const NearbyPlacesBridge: React.FC<NearbyPlacesBridgeProps> = ({
         sessionToken: sessionTokenRef.current,
         locationBias: toLatLng(center),
         includedRegionCodes: ['IN'],
-        language,
+        language: 'en',
         internalUsageAttributionIds: INTERNAL_ATTRIBUTION_IDS,
       })
         .then((res) => {
@@ -709,7 +704,7 @@ const NearbyPlacesBridge: React.FC<NearbyPlacesBridgeProps> = ({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [placesLib, searchQuery, center.lat, center.lng, language, onSuggestionsChanged, onSearchPinSelected]);
+  }, [placesLib, searchQuery, center.lat, center.lng, onSuggestionsChanged, onSearchPinSelected]);
 
   return null;
 };
@@ -807,7 +802,6 @@ interface MapsInnerProps {
   searchQuery: string;
   nearbyPins: NearbyPlacePin[];
   searchedPin: NearbyPlacePin | null;
-  language: LanguageCode;
   onSelectLocation: (id: string) => void;
   onRouteState: (state: { loading: boolean; error: string | null }) => void;
   onRouteComputed: (summary: RouteSummary | null) => void;
@@ -832,7 +826,6 @@ const MapsInner: React.FC<MapsInnerProps> = ({
   searchQuery,
   nearbyPins,
   searchedPin,
-  language,
   onSelectLocation,
   onRouteState,
   onRouteComputed,
@@ -950,14 +943,13 @@ const MapsInner: React.FC<MapsInnerProps> = ({
       )}
 
       {(unlockedIds.has(selectedLocation.id) || revealedIds.has(selectedLocation.id)) && (
-        <PlaceLookupHelper selectedLocation={selectedLocation} language={language} onPlaceLoaded={onPlaceLoaded} />
+        <PlaceLookupHelper selectedLocation={selectedLocation} onPlaceLoaded={onPlaceLoaded} />
       )}
 
       <NearbyPlacesBridge
         center={playerCoords || toLatLng(selectedLocation.coords)}
         category={nearbyCategory}
         searchQuery={searchQuery}
-        language={language}
         onSuggestionsChanged={onSuggestionsChanged}
         onNearbyPinsLoaded={onNearbyPinsLoaded}
         onSearchPinSelected={onSearchPinSelected}
@@ -1061,7 +1053,6 @@ interface TreasureMapProps {
 }
 
 export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false }) => {
-  const { language, t } = useTranslation();
   const {
     locations,
     selectedLocationId,
@@ -1138,7 +1129,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
   const effectiveRadiusMeters = Math.min(100, selectedLocation.checkpointRadiusMeters || 100);
   const displaySelectedName = isSelectedRevealed
     ? selectedLocation.name
-    : `${t('common.mystery')} #${selectedLocation.order}`;
+    : `Mystery #${selectedLocation.order}`;
 
   useEffect(() => {
     if (isSelectedRevealed) {
@@ -1366,7 +1357,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
 
   const googleMapsDirectionsUrl = `https://www.google.com/maps/dir/?api=1${
     liveGpsCoords ? `&origin=${liveGpsCoords.lat},${liveGpsCoords.lng}` : ''
-  }&destination=${selectedLocation.coords.lat},${selectedLocation.coords.lng}&travelmode=${travelMode === 'TWO_WHEELER' ? 'two-wheeler' : travelMode.toLowerCase()}&hl=${language}`;
+  }&destination=${selectedLocation.coords.lat},${selectedLocation.coords.lng}&travelmode=${travelMode === 'TWO_WHEELER' ? 'two-wheeler' : travelMode.toLowerCase()}`;
 
   const svgExplorerPoint = liveGpsCoords || selectedLocation.coords;
   const explorerSvgX = Math.max(
@@ -1413,7 +1404,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
               onClick={handleRetryGoogleMaps}
               className="underline text-[#FFB800] whitespace-nowrap shrink-0"
             >
-              {t('map.retryGoogleMaps')}
+              Retry Google Maps
             </button>
           )}
         </div>
@@ -1517,7 +1508,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
             rel="noopener noreferrer"
             className="text-[#FFB800] underline font-medium whitespace-nowrap shrink-0"
           >
-            {t('map.directions')}
+            Open Directions
           </a>
         )}
       </div>
@@ -1560,7 +1551,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
             onClick={handleRetryGoogleMaps}
             className="text-[#FFB800] underline font-semibold whitespace-nowrap shrink-0"
           >
-            {t('map.retryGoogleMaps')}
+            Retry Google Maps
           </button>
         </div>
       )}
@@ -1575,23 +1566,23 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1 min-w-0">
             <span className="inline-flex items-center gap-1.5 font-semibold text-[#FFB800]">
               <CloudSun className="w-3.5 h-3.5 shrink-0" />
-              {t('map.liveWeather', { temp: liveConditions.temperatureC, condition: liveConditions.conditionLabel })}
+              Live Open-Meteo: {liveConditions.temperatureC}°C · {liveConditions.conditionLabel}
             </span>
-            <span className="text-[#F5F1E8]/75 tabular-nums">
-              {t('map.visibilityWind', { vis: liveConditions.visibilityKm, wind: liveConditions.windKmh })}
+            <span className="text-[#F5F1E8]/75 font-mono-tabular">
+              Visibility {liveConditions.visibilityKm} km · Wind {liveConditions.windKmh} km/h
             </span>
           </div>
           <div className="flex items-center gap-3">
-            <span className="inline-flex items-center gap-1 text-[#10B981] tabular-nums">
+            <span className="inline-flex items-center gap-1 text-[#10B981] font-mono-tabular">
               <Sunrise className="w-3.5 h-3.5" />
-              {t('map.sunrise', { time: liveConditions.sunriseLocal })}
+              Sunrise {liveConditions.sunriseLocal} IST
             </span>
             <button
               type="button"
               onClick={() => void handleRefreshConditions()}
               disabled={refreshingWeather}
-              title={new Date(liveConditions.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-              className="inline-flex items-center gap-1 text-[11px] text-[#F5F1E8]/80 hover:text-[#FFB800] tabular-nums disabled:opacity-50"
+              title={`Last synced ${new Date(liveConditions.fetchedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`}
+              className="inline-flex items-center gap-1 text-[11px] text-[#F5F1E8]/80 hover:text-[#FFB800] font-mono-tabular disabled:opacity-50"
             >
               <RefreshCw className={`w-3 h-3 ${refreshingWeather ? 'animate-spin' : ''}`} />
               {new Date(liveConditions.fetchedAt).toLocaleTimeString([], {
@@ -1609,18 +1600,18 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
           <Compass className="w-5 h-5 text-[#FFB800] shrink-0 mt-0.5 sm:mt-0" />
           <div className="min-w-0 flex-1">
             <h3 className="text-sm font-semibold text-[#030712] dark:text-[#F5F1E8]">
-              {t('map.title')}
+              CLOUDSPIRE Expedition Map
             </h3>
-            <p className="text-xs text-[#102E2A]/75 dark:text-[#F5F1E8]/65 tabular-nums break-words">
+            <p className="text-xs text-[#102E2A]/75 dark:text-[#F5F1E8]/65 font-mono-tabular break-words">
               {isSelectedRevealed
-                ? `${displaySelectedName} (${selectedLocation.coords.lat.toFixed(4)}°N, ${selectedLocation.coords.lng.toFixed(4)}°E) · ${
+                ? `Target: ${displaySelectedName} (${selectedLocation.coords.lat.toFixed(4)}°N, ${selectedLocation.coords.lng.toFixed(4)}°E) · ${
                     liveGpsCoords && directDistance !== null
                       ? `${
                           routeSummary && !routeSummary.fallbackDirect
-                            ? `${formatDistance(routeSummary.distanceMeters)} (${formatDistance(directDistance)})`
-                            : `${formatDistance(directDistance)}`
-                        } · ${liveGpsCoords.lat.toFixed(4)}°N, ${liveGpsCoords.lng.toFixed(4)}°E (${formatGpsAccuracy(playerCoords?.accuracyMeters)})`
-                      : t('map.liveGpsOffTarget')
+                            ? `${formatDistance(routeSummary.distanceMeters)} road (${formatDistance(directDistance)} direct)`
+                            : `${formatDistance(directDistance)} direct`
+                        } · You: ${liveGpsCoords.lat.toFixed(4)}°N, ${liveGpsCoords.lng.toFixed(4)}°E (${formatGpsAccuracy(playerCoords?.accuracyMeters)})`
+                      : 'Live GPS off — enable for exact real-time distance'
                   }${
                     liveGpsCoords && gpsUpdatedAt
                       ? ` · ${new Date(gpsUpdatedAt).toLocaleTimeString([], {
@@ -1630,9 +1621,9 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                         })}`
                       : ''
                   }`
-                : `${t('common.mystery')} #${selectedLocation.order} · ${
+                : `Target: Mystery #${selectedLocation.order} · ${
                     liveGpsCoords && directDistance !== null
-                      ? `${formatDistance(directDistance)} · ${liveGpsCoords.lat.toFixed(4)}°N, ${liveGpsCoords.lng.toFixed(4)}°E (${formatGpsAccuracy(playerCoords?.accuracyMeters)})${
+                      ? `${formatDistance(directDistance)} direct · You: ${liveGpsCoords.lat.toFixed(4)}°N, ${liveGpsCoords.lng.toFixed(4)}°E (${formatGpsAccuracy(playerCoords?.accuracyMeters)})${
                           gpsUpdatedAt
                             ? ` · ${new Date(gpsUpdatedAt).toLocaleTimeString([], {
                                 hour: '2-digit',
@@ -1641,7 +1632,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                               })}`
                             : ''
                         }`
-                      : t('map.liveGpsOffLocked')
+                      : 'Enable Live GPS for exact distance · Solve clue to reveal map'
                   }`}
             </p>
           </div>
@@ -1658,7 +1649,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
             }`}
           >
             <LocateFixed className="w-3.5 h-3.5 text-[#10B981]" />
-            {playerCoords ? t('map.gpsLockedStop') : locationConsentGiven ? t('map.gpsActiveStop') : t('map.enableLiveGps')}
+            {playerCoords ? 'GPS Locked (Stop)' : locationConsentGiven ? 'GPS Active (Stop)' : 'Enable Live GPS'}
           </button>
 
           {isSelectedRevealed && (
@@ -1682,7 +1673,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                 }`}
               >
                 <RouteIcon className="w-3.5 h-3.5" />
-                {showRoute ? t('map.hideRoute') : t('map.showRoute')}
+                {showRoute ? 'Hide Route' : 'Show Route'}
               </button>
 
               {showRoute && (
@@ -1697,7 +1688,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                     }`}
                   >
                     <Footprints className="w-3.5 h-3.5" />
-                    {t('map.walk')}
+                    Walk
                   </button>
                   <button
                     type="button"
@@ -1709,7 +1700,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                     }`}
                   >
                     <Bike className="w-3.5 h-3.5" />
-                    {t('map.bike')}
+                    Bike
                   </button>
                   <button
                     type="button"
@@ -1721,7 +1712,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                     }`}
                   >
                     <Car className="w-3.5 h-3.5" />
-                    {t('map.car')}
+                    Car
                   </button>
                 </div>
               )}
@@ -1736,17 +1727,17 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                     {mapType === 'terrain' ? (
                       <>
                         <Mountain className="w-3.5 h-3.5 text-[#10B981]" />
-                        {t('map.terrain')}
+                        Terrain
                       </>
                     ) : mapType === 'hybrid' ? (
                       <>
                         <Satellite className="w-3.5 h-3.5 text-[#FFB800]" />
-                        {t('map.satellite')}
+                        Satellite
                       </>
                     ) : (
                       <>
                         <Layers className="w-3.5 h-3.5" />
-                        {t('map.roadmap')}
+                        Roadmap
                       </>
                     )}
                   </button>
@@ -1761,17 +1752,17 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                     }`}
                   >
                     <Search className="w-3.5 h-3.5 text-[#FFB800]" />
-                    {t('map.exploreStops')}
+                    Explore Stops
                   </button>
 
                   <button
                     type="button"
                     onClick={() => issueCameraCommand('fit-all')}
-                    title={t('map.fitAll')}
+                    title="Fit unlocked destinations in view"
                     className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-[#102E2A]/20 dark:border-white/15 hover:bg-[#102E2A]/5 dark:hover:bg-white/10 transition-colors whitespace-nowrap shrink-0"
                   >
                     <Maximize2 className="w-3.5 h-3.5" />
-                    {t('map.fitAll')}
+                    Fit All
                   </button>
 
                   <button
@@ -1799,7 +1790,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t('map.searchPlaceholder')}
+                placeholder="Search Darjeeling streets, tea shops, or train stations..."
                 className="w-full pl-8 pr-8 py-1.5 rounded-lg border border-[#102E2A]/20 dark:border-white/15 bg-white dark:bg-[#0B1416] text-xs outline-none focus:border-[#FFB800]"
               />
               {(searchQuery || searchedPin) && (
@@ -1845,7 +1836,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                 }`}
               >
                 <Coffee className="w-3.5 h-3.5" />
-                {t('map.nearbyCafes')}
+                Nearby Tea &amp; Cafes
               </button>
               <button
                 type="button"
@@ -1857,7 +1848,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                 }`}
               >
                 <TrainFront className="w-3.5 h-3.5" />
-                {t('map.nearbyTransit')}
+                Nearby Transit
               </button>
               <button
                 type="button"
@@ -1871,7 +1862,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#8B5CF6]/40 text-[#8B5CF6] font-medium hover:bg-[#8B5CF6]/10"
               >
                 <Navigation className="w-3 h-3" />
-                {liveGpsCoords ? t('map.myPosition') : t('map.locateMe')}
+                {liveGpsCoords ? 'My Position' : 'Locate Me'}
               </button>
             </div>
           </div>
@@ -1921,13 +1912,14 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
             </div>
             <div className="space-y-1.5 sm:space-y-2 max-w-md">
               <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-widest text-[#FFB800]">
-                {t('map.lockedEyebrow', { order: selectedLocation.order })}
+                Mystery #{selectedLocation.order} · Destination &amp; Map Locked
               </p>
               <h4 className="font-display text-lg sm:text-2xl font-bold">
-                {t('map.lockedTitle')}
+                Decode the Clue to Unlock Map &amp; Route
               </h4>
               <p className="text-xs sm:text-sm text-[#F5F1E8]/75 leading-relaxed">
-                {t('map.lockedDesc')}
+                Destination names, coordinates, and turn-by-turn routes stay hidden until you solve
+                the mystery clue. Solve it to unlock Bike, Car &amp; Walking navigation.
               </p>
             </div>
             <button
@@ -1937,8 +1929,8 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
             >
               <LocateFixed className="w-4 h-4" />
               {playerCoords
-                ? t('map.gpsReady', { acc: formatGpsAccuracy(playerCoords.accuracyMeters) })
-                : t('map.enableGpsTracker')}
+                ? `Live GPS Ready (${formatGpsAccuracy(playerCoords.accuracyMeters)})`
+                : 'Enable Live GPS Tracker'}
             </button>
           </div>
         ) : (
@@ -1951,7 +1943,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
               <APIProvider
                 apiKey={MAPS_API_KEY}
                 libraries={['marker', 'routes', 'places']}
-                language={language}
+                language="en"
                 region="IN"
                 onError={handleFallbackRequested}
               >
@@ -1969,7 +1961,6 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                   searchQuery={searchQuery}
                   nearbyPins={nearbyPins}
                   searchedPin={searchedPin}
-                  language={language}
                   onSelectLocation={selectLocation}
                   onRouteState={setRouteState}
                   onRouteComputed={setRouteSummary}
@@ -2000,12 +1991,12 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-[#030712]/80 dark:text-[#F5F1E8]/80">
               {!liveGpsCoords
-                ? t('map.enableGpsForRoute')
+                ? 'Enable Live GPS to compute a real-time route from your current coordinates.'
                 : routeState.loading
-                  ? t('map.calculatingRoute')
+                  ? 'Calculating real-time mountain route...'
                   : routeState.error
                     ? routeState.error
-                    : t('map.routeStepsComputed', { count: routeSummary?.steps.length ?? 0 })}
+                    : `${routeSummary?.steps.length ?? 0} route steps computed`}
             </span>
             {!liveGpsCoords ? (
               <button
@@ -2014,7 +2005,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                 className="inline-flex items-center gap-1 text-[#10B981] font-semibold hover:underline"
               >
                 <LocateFixed className="w-3.5 h-3.5" />
-                {t('map.enableLiveGps')}
+                Enable Live GPS
               </button>
             ) : (
               routeSummary &&
@@ -2024,7 +2015,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
                   onClick={() => setStepsExpanded((prev) => !prev)}
                   className="inline-flex items-center gap-1 text-[#FFB800] font-semibold hover:underline"
                 >
-                  {stepsExpanded ? t('map.hideSteps') : t('map.viewSteps')}
+                  {stepsExpanded ? 'Hide Steps' : 'View Turn-by-Turn Steps'}
                   {stepsExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                 </button>
               )
@@ -2062,7 +2053,7 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
               {selectedPlaceInfo.formattedAddress}
             </span>
             {selectedPlaceInfo.businessStatus === 'OPERATIONAL' && (
-              <span className="text-[#10B981] font-medium">{t('map.openOperational')}</span>
+              <span className="text-[#10B981] font-medium">Open / Operational</span>
             )}
           </div>
           {selectedPlaceInfo.attributions && selectedPlaceInfo.attributions.length > 0 && (
@@ -2075,21 +2066,22 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
 
       {/* Bottom Route Telemetry Strip */}
       <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 px-3.5 sm:px-4 py-2.5 sm:py-3 bg-[#F5F1E8]/60 dark:bg-[#081012] border-t border-[#102E2A]/15 dark:border-white/10 text-xs">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#030712]/80 dark:text-[#F5F1E8]/80 tabular-nums">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[#030712]/80 dark:text-[#F5F1E8]/80 font-mono-tabular">
           <span>
             {isSelectedRevealed
-              ? `${selectedLocation.coords.lat.toFixed(4)}° N, ${selectedLocation.coords.lng.toFixed(4)}° E`
-              : t('map.coordsHidden')}
+              ? `Coords: ${selectedLocation.coords.lat.toFixed(4)}° N, ${selectedLocation.coords.lng.toFixed(4)}° E`
+              : 'Coords: Hidden Mystery Zone'}
           </span>
-          <span>{t('map.radiusLabel', { radius: effectiveRadiusMeters })}</span>
+          <span>Radius: {effectiveRadiusMeters} m</span>
           {isSelectedRevealed && routeSummary && (
             <span className="text-[#10B981] font-semibold">
               {routeSummary.travelMode === 'WALKING'
-                ? t('map.walk')
+                ? 'Walking'
                 : routeSummary.travelMode === 'TWO_WHEELER'
-                  ? t('map.bike')
-                  : t('map.car')}
-              : {formatDistance(routeSummary.distanceMeters)} · ~{routeSummary.durationMinutes} min
+                  ? 'Bike'
+                  : 'Car'}{' '}
+              {routeSummary.fallbackDirect ? 'Estimate' : 'Route'}:{' '}
+              {formatDistance(routeSummary.distanceMeters)} · ~{routeSummary.durationMinutes} min
             </span>
           )}
         </div>
@@ -2101,12 +2093,12 @@ export const TreasureMap: React.FC<TreasureMapProps> = ({ quotaExceeded = false 
             className="inline-flex items-center gap-1.5 font-semibold text-[#102E2A] dark:text-[#FFB800] hover:underline"
           >
             <Navigation className="w-3.5 h-3.5" />
-            {t('map.directions')}
+            Turn-by-Turn Directions
           </a>
         ) : (
           <span className="inline-flex items-center gap-1.5 font-semibold text-[#030712]/50 dark:text-[#F5F1E8]/50">
             <Lock className="w-3.5 h-3.5" />
-            {t('map.directionsLocked')}
+            Directions Locked
           </span>
         )}
       </div>

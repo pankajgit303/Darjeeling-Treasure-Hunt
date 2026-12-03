@@ -1,12 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw, Trophy, Users } from 'lucide-react';
-import { useTranslation } from '../i18n/useTranslation';
 import { fetchLeaderboardFromFirestore } from '../lib/firebase';
 import { useQuestStore } from '../store/questStore';
 import { LeaderboardEntry } from '../types/quest';
 
 export const LeaderboardView: React.FC = () => {
-  const { t, tMode } = useTranslation();
   const { leaderboard, locations, player, team, setLeaderboard, setActiveView } = useQuestStore();
   const [cloudRows, setCloudRows] = useState<LeaderboardEntry[] | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -82,11 +80,11 @@ export const LeaderboardView: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
         <div className="min-w-0">
           <p className="text-xs font-semibold uppercase tracking-widest text-[#FFB800]">
-            {t('lb.eyebrow')}
+            CLOUDSPIRE – DARJEELING · Top 10 Standings
           </p>
           <h1 className="font-display text-xl sm:text-3xl font-bold mt-1 flex items-center gap-2">
             <Trophy className="w-6 h-6 sm:w-7 sm:h-7 text-[#FFB800] shrink-0" />
-            <span>{t('lb.title')}</span>
+            <span>Top 10 Explorer Rankings</span>
           </h1>
         </div>
 
@@ -97,7 +95,7 @@ export const LeaderboardView: React.FC = () => {
           className="inline-flex items-center gap-2 px-3.5 sm:px-4 py-2 rounded-xl border border-[#102E2A]/20 dark:border-white/15 text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 shrink-0"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
-          {t('lb.syncBtn')}
+          Sync Live Rankings
         </button>
       </div>
 
@@ -106,28 +104,27 @@ export const LeaderboardView: React.FC = () => {
           <div className="flex items-center gap-2.5 min-w-0">
             <Users className="w-5 h-5 text-[#8B5CF6] shrink-0" />
             <span className="truncate">
-              {t('lb.yourSquad')} <strong>{team.name}</strong> ({team.code})
+              Your Squad: <strong>{team.name}</strong> ({team.code})
             </span>
           </div>
-          <span className="font-mono-tabular font-bold text-[#FFB800] shrink-0">
-            {t('lb.teamCredits', { xp: team.totalXp })}
-          </span>
+          <span className="font-mono-tabular font-bold text-[#FFB800] shrink-0">{team.totalXp} Team Credits</span>
         </div>
       )}
 
       <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] overflow-hidden">
         {topTenRows.length === 0 ? (
           <div className="p-8 sm:p-10 text-center space-y-3">
-            <p className="font-display text-lg font-bold">{t('lb.emptyTitle')}</p>
+            <p className="font-display text-lg font-bold">No verified explorers ranked yet</p>
             <p className="text-xs text-[#030712]/70 dark:text-[#F5F1E8]/70 max-w-md mx-auto">
-              {t('lb.emptyDesc')}
+              Rankings update automatically from verified mystery credits and logic challenges.
+              Verify your first Darjeeling destination to claim #1!
             </p>
             <button
               type="button"
               onClick={() => setActiveView('quest')}
               className="px-4 py-2 rounded-xl bg-[#FFB800] text-[#030712] text-xs font-bold hover:bg-[#e5a600]"
             >
-              {t('lb.solveFirst')}
+              Solve First Mystery
             </button>
           </div>
         ) : (
@@ -161,18 +158,18 @@ export const LeaderboardView: React.FC = () => {
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className={`text-sm truncate ${isMe ? 'font-bold' : 'font-semibold'}`}>
-                          {entry.username} {isMe ? t('lb.youSuffix') : ''}
+                          {entry.username} {isMe ? '(You)' : ''}
                         </p>
                         <p className="text-[11px] text-[#030712]/70 dark:text-[#F5F1E8]/70 truncate">
                           {entry.teamName ? `${entry.teamName} · ` : ''}
-                          {tMode(entry.mode)}
+                          {entry.mode}
                         </p>
                       </div>
                     </div>
 
                     <div className="text-right shrink-0 space-y-0.5">
                       <p className="font-mono-tabular text-sm font-bold text-[#10B981]">
-                        {entry.xp} <span className="text-[10px] font-normal">{t('common.creditsShort')}</span>
+                        {entry.xp} <span className="text-[10px] font-normal">Cr</span>
                       </p>
                       <p className="font-mono-tabular text-[11px] text-[#030712]/65 dark:text-[#F5F1E8]/65">
                         {entry.stampsCount}/{locations.length} · Lv.{entry.level}
@@ -188,12 +185,12 @@ export const LeaderboardView: React.FC = () => {
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-[#102E2A]/15 dark:border-white/10 text-xs uppercase text-[#030712]/65 dark:text-[#F5F1E8]/65">
                   <tr>
-                    <th className="py-3.5 px-4">{t('lb.colRank')}</th>
-                    <th className="py-3.5 px-4">{t('lb.colExplorer')}</th>
-                    <th className="py-3.5 px-4">{t('lb.colModeTeam')}</th>
-                    <th className="py-3.5 px-4 text-right">{t('lb.colMysteries')}</th>
-                    <th className="py-3.5 px-4 text-right">{t('lb.colLevel')}</th>
-                    <th className="py-3.5 px-4 text-right">{t('lb.colCredits')}</th>
+                    <th className="py-3.5 px-4">Rank</th>
+                    <th className="py-3.5 px-4">Explorer</th>
+                    <th className="py-3.5 px-4">Mode / Team</th>
+                    <th className="py-3.5 px-4 text-right">Mysteries</th>
+                    <th className="py-3.5 px-4 text-right">Level</th>
+                    <th className="py-3.5 px-4 text-right">Credits</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#102E2A]/10 dark:divide-white/10">
@@ -220,13 +217,13 @@ export const LeaderboardView: React.FC = () => {
                               )}
                             </span>
                             <span className="truncate">
-                              {entry.username} {isMe ? t('lb.youSuffix') : ''}
+                              {entry.username} {isMe ? '(You)' : ''}
                             </span>
                           </div>
                         </td>
                         <td className="py-3.5 px-4 text-xs text-[#030712]/70 dark:text-[#F5F1E8]/70">
                           {entry.teamName ? `${entry.teamName} · ` : ''}
-                          {tMode(entry.mode)}
+                          {entry.mode}
                         </td>
                         <td className="py-3.5 px-4 text-right font-mono-tabular">
                           {entry.stampsCount}/{locations.length}

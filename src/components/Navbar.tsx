@@ -17,22 +17,22 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { useTranslation } from '../i18n/useTranslation';
 import { signOutFirebase } from '../lib/firebase';
 import { useQuestStore } from '../store/questStore';
 import { AdventureMode, AppView, DifficultyLevel, LanguageCode } from '../types/quest';
 import { PWAInstallButton } from './PWAInstallButton';
+import darjeelingQuestLogo from '../assets/images/darjeeling_quest_logo_1796298875656.jpg';
 
 const BOTTOM_NAV_ITEMS: {
   id: AppView;
-  labelKey: 'nav.home' | 'nav.mysteries' | 'nav.badges' | 'nav.ranks' | 'nav.profile';
+  label: string;
   icon: React.ComponentType<{ className?: string }>;
 }[] = [
-  { id: 'home', labelKey: 'nav.home', icon: Compass },
-  { id: 'quest', labelKey: 'nav.mysteries', icon: MapPin },
-  { id: 'passport', labelKey: 'nav.badges', icon: Award },
-  { id: 'leaderboard', labelKey: 'nav.ranks', icon: Trophy },
-  { id: 'dashboard', labelKey: 'nav.profile', icon: User },
+  { id: 'home', label: 'Home', icon: Compass },
+  { id: 'quest', label: 'Mysteries', icon: MapPin },
+  { id: 'passport', label: 'Badges', icon: Award },
+  { id: 'leaderboard', label: 'Ranks', icon: Trophy },
+  { id: 'dashboard', label: 'Profile', icon: User },
 ];
 
 export const Navbar: React.FC = () => {
@@ -54,7 +54,6 @@ export const Navbar: React.FC = () => {
     startGuestSession,
     logoutPlayer,
   } = useQuestStore();
-  const { t, tMode } = useTranslation();
 
   const [signInMenuOpen, setSignInMenuOpen] = useState(false);
   const signInMenuRef = useRef<HTMLDivElement | null>(null);
@@ -125,18 +124,18 @@ export const Navbar: React.FC = () => {
             onClick={() => handleNav('home')}
             className="flex items-center gap-2 sm:gap-2.5 text-left focus:outline-none min-w-0 flex-1"
           >
-            <span className="w-8 h-8 sm:w-10 sm:h-10 rounded-full flex items-center justify-center shrink-0 overflow-hidden">
+            <span className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-[#0F2B25] border border-[#FFB800]/70 ring-1 ring-[#FFB800]/25 flex items-center justify-center shadow-md shrink-0 overflow-hidden">
               <img
-                src="/assets/aistudio/WhatsApp_Image_2026-12-04_at_12.09.30_AM_d1049db8.jpeg"
+                src={darjeelingQuestLogo}
                 alt="CLOUDSPIRE – DARJEELING logo"
                 referrerPolicy="no-referrer"
-                className="w-full h-full object-cover select-none"
+                className="w-full h-full object-cover scale-125 select-none"
                 draggable={false}
               />
             </span>
             <span className="font-display font-bold text-sm sm:text-base lg:text-lg tracking-tight text-[#030712] dark:text-[#F5F1E8] truncate">
-              <span className="sm:hidden">{t('brand.short')}</span>
-              <span className="hidden sm:inline">{t('brand.full')}</span>
+              <span className="sm:hidden">CLOUDSPIRE</span>
+              <span className="hidden sm:inline">CLOUDSPIRE – DARJEELING</span>
             </span>
           </button>
 
@@ -150,8 +149,8 @@ export const Navbar: React.FC = () => {
             <button
               type="button"
               onClick={() => handleNav(player ? 'dashboard' : 'leaderboard')}
-              title={t('nav.creditsTooltip')}
-              aria-label={`${t('nav.creditsTooltip')}: ${totalCredits}`}
+              title="Total Expedition Credits"
+              aria-label={`Total credits: ${totalCredits}`}
               className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 min-h-[36px] sm:min-h-0 py-1.5 rounded-lg border border-[#FFB800]/45 bg-[#FFB800]/12 text-[#b47b00] dark:text-[#FFB800] text-xs font-mono-tabular font-bold hover:bg-[#FFB800]/20 transition-colors whitespace-nowrap shrink-0"
             >
               <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FFB800]" />
@@ -162,8 +161,8 @@ export const Navbar: React.FC = () => {
             <button
               type="button"
               onClick={toggleTheme}
-              title={theme === 'dark' ? t('nav.switchLight') : t('nav.switchDark')}
-              aria-label={theme === 'dark' ? t('nav.switchLight') : t('nav.switchDark')}
+              title={theme === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
               className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg border border-[#102E2A]/15 dark:border-white/15 text-[#030712]/80 dark:text-[#F5F1E8]/80 hover:bg-[#102E2A]/10 dark:hover:bg-white/10 transition-colors"
             >
               {theme === 'dark' ? <Sun className="w-4 h-4 text-[#FFB800]" /> : <Moon className="w-4 h-4" />}
@@ -173,8 +172,8 @@ export const Navbar: React.FC = () => {
             <button
               type="button"
               onClick={() => setSettingsModalOpen(true)}
-              title={t('settings.title')}
-              aria-label={t('nav.openSettings')}
+              title="Settings"
+              aria-label="Open expedition settings"
               className="p-2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg border border-[#102E2A]/15 dark:border-white/15 text-[#030712]/80 dark:text-[#F5F1E8]/80 hover:bg-[#102E2A]/10 dark:hover:bg-white/10 transition-colors"
             >
               <Settings className="w-4 h-4" />
@@ -185,8 +184,8 @@ export const Navbar: React.FC = () => {
               <button
                 type="button"
                 onClick={handleProfileClick}
-                title={`${player.username} — ${t('nav.openProfile')}`}
-                aria-label={t('nav.openProfile')}
+                title={`${player.username} — Open Profile`}
+                aria-label="Open explorer profile"
                 className="inline-flex items-center gap-2 pl-1 pr-1 sm:pr-2.5 py-1 rounded-full border border-[#FFB800]/50 bg-[#102E2A] text-[#F5F1E8] hover:opacity-95 transition-opacity shrink-0"
               >
                 <span className="w-7 h-7 rounded-full bg-[#030712] text-[#FFB800] border border-[#FFB800]/60 overflow-hidden flex items-center justify-center text-[11px] font-bold shrink-0">
@@ -209,8 +208,8 @@ export const Navbar: React.FC = () => {
                 <button
                   type="button"
                   onClick={handleProfileClick}
-                  title={t('dash.gateTitle')}
-                  aria-label={t('nav.signInProfile')}
+                  title="Explorer Profile"
+                  aria-label="Sign in to view profile"
                   className="hidden sm:flex w-8 h-8 rounded-full border border-[#102E2A]/20 dark:border-white/20 bg-white/70 dark:bg-white/10 items-center justify-center hover:border-[#FFB800]"
                 >
                   <User className="w-4 h-4 text-[#030712]/80 dark:text-[#F5F1E8]/80" />
@@ -222,7 +221,7 @@ export const Navbar: React.FC = () => {
                   aria-haspopup="menu"
                   className="inline-flex items-center gap-1 px-2.5 sm:px-3 min-h-[36px] sm:min-h-0 py-1.5 rounded-lg bg-[#FFB800] text-[#030712] text-xs font-bold hover:bg-[#e5a600] transition-colors whitespace-nowrap shrink-0"
                 >
-                  <span>{t('nav.signIn')}</span>
+                  <span>Sign In</span>
                   <ChevronDown
                     className={`w-3.5 h-3.5 transition-transform ${signInMenuOpen ? 'rotate-180' : ''}`}
                   />
@@ -231,8 +230,8 @@ export const Navbar: React.FC = () => {
                 {signInMenuOpen && (
                   <div
                     role="menu"
-                    aria-label={t('nav.signIn')}
-                    className="absolute right-0 top-11 w-56 rounded-xl border border-[#102E2A]/15 dark:border-white/15 bg-[#F5F1E8] dark:bg-[#0B1416] shadow-xl py-1.5 z-50"
+                    aria-label="Sign in options"
+                    className="absolute right-0 top-11 w-52 rounded-xl border border-[#102E2A]/15 dark:border-white/15 bg-[#F5F1E8] dark:bg-[#0B1416] shadow-xl py-1.5 z-50"
                   >
                     <button
                       type="button"
@@ -245,7 +244,7 @@ export const Navbar: React.FC = () => {
                       className="w-full px-3.5 py-2.5 text-left text-xs sm:text-sm font-semibold flex items-center gap-2.5 text-[#030712] dark:text-[#F5F1E8] hover:bg-[#102E2A]/10 dark:hover:bg-white/10 transition-colors"
                     >
                       <UserCheck className="w-4 h-4 text-[#10B981]" />
-                      <span>{t('nav.explorerSignIn')}</span>
+                      <span>Explorer Sign In</span>
                     </button>
                     <button
                       type="button"
@@ -258,7 +257,7 @@ export const Navbar: React.FC = () => {
                       className="w-full px-3.5 py-2.5 text-left text-xs sm:text-sm font-semibold flex items-center gap-2.5 text-[#FFB800] hover:bg-[#FFB800]/10 transition-colors"
                     >
                       <User className="w-4 h-4 text-[#FFB800]" />
-                      <span>{t('nav.continueGuest')}</span>
+                      <span>Continue as Guest</span>
                     </button>
                     <button
                       type="button"
@@ -271,7 +270,7 @@ export const Navbar: React.FC = () => {
                       className="w-full px-3.5 py-2.5 text-left text-xs sm:text-sm font-semibold flex items-center gap-2.5 text-[#8B5CF6] hover:bg-[#8B5CF6]/10 transition-colors"
                     >
                       <Shield className="w-4 h-4 text-[#8B5CF6]" />
-                      <span>{t('nav.adminSignIn')}</span>
+                      <span>Admin Sign In</span>
                     </button>
                   </div>
                 )}
@@ -303,7 +302,7 @@ export const Navbar: React.FC = () => {
                 }`}
               >
                 <Icon className="w-4 h-4 sm:w-5 sm:h-5" />
-                <span className="truncate max-w-full px-0.5">{t(item.labelKey)}</span>
+                <span className="truncate max-w-full px-0.5">{item.label}</span>
               </button>
             );
           })}
@@ -327,13 +326,13 @@ export const Navbar: React.FC = () => {
               <div className="flex items-center gap-2">
                 <Settings className="w-5 h-5 text-[#FFB800]" />
                 <h2 id="settings-modal-title" className="font-display text-lg font-bold">
-                  {t('settings.title')}
+                  Expedition Settings
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setSettingsModalOpen(false)}
-                aria-label={t('common.close')}
+                aria-label="Close settings"
                 className="p-1.5 rounded-lg hover:bg-black/10 dark:hover:bg-white/10"
               >
                 <X className="w-4 h-4" />
@@ -351,12 +350,12 @@ export const Navbar: React.FC = () => {
                   {theme === 'dark' ? (
                     <>
                       <Sun className="w-4 h-4 text-[#FFB800]" />
-                      <span>{t('settings.lightMode')}</span>
+                      <span>Light Mode</span>
                     </>
                   ) : (
                     <>
                       <Moon className="w-4 h-4" />
-                      <span>{t('settings.darkMode')}</span>
+                      <span>Dark Mode</span>
                     </>
                   )}
                 </button>
@@ -368,20 +367,43 @@ export const Navbar: React.FC = () => {
                   {soundMuted ? (
                     <>
                       <VolumeX className="w-4 h-4 text-red-500" />
-                      <span>{t('settings.audioMuted')}</span>
+                      <span>Audio Muted</span>
                     </>
                   ) : (
                     <>
                       <Volume2 className="w-4 h-4 text-[#10B981]" />
-                      <span>{t('settings.audioActive')}</span>
+                      <span>Audio Active</span>
                     </>
                   )}
                 </button>
               </div>
 
+              {/* Difficulty */}
+              <div className="space-y-1.5">
+                <p className="font-semibold text-[#102E2A] dark:text-[#FFB800]">
+                  Default Mystery Difficulty
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['Easy', 'Hard', 'Extreme'] as DifficultyLevel[]).map((diff) => (
+                    <button
+                      key={diff}
+                      type="button"
+                      onClick={() => updateAdventureSettings(currentMode, diff, currentLanguage)}
+                      className={`py-2 rounded-lg font-semibold border transition-colors ${
+                        currentDifficulty === diff
+                          ? 'bg-[#10B981] text-[#030712] border-[#10B981]'
+                          : 'border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5'
+                      }`}
+                    >
+                      {diff}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               {/* Adventure Mode */}
               <div className="space-y-1.5">
-                <p className="font-semibold text-[#102E2A] dark:text-[#FFB800]">{t('settings.adventureMode')}</p>
+                <p className="font-semibold text-[#102E2A] dark:text-[#FFB800]">Adventure Mode</p>
                 <div className="grid grid-cols-3 gap-2">
                   {(['Solo Adventure', 'Team Adventure', 'Expedition Challenge'] as AdventureMode[]).map(
                     (mode) => (
@@ -395,7 +417,7 @@ export const Navbar: React.FC = () => {
                             : 'border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5'
                         }`}
                       >
-                        {tMode(mode, true)}
+                        {mode.replace(' Adventure', '').replace(' Challenge', '')}
                       </button>
                     )
                   )}
@@ -408,7 +430,7 @@ export const Navbar: React.FC = () => {
                   htmlFor="settings-lang-select"
                   className="block font-semibold text-[#102E2A] dark:text-[#FFB800]"
                 >
-                  {t('settings.languageLabel')}
+                  Riddle &amp; AI Guide Language
                 </label>
                 <select
                   id="settings-lang-select"
@@ -441,7 +463,7 @@ export const Navbar: React.FC = () => {
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#8B5CF6]/15 text-[#8B5CF6] font-semibold hover:bg-[#8B5CF6]/25"
                   >
                     <Shield className="w-3.5 h-3.5" />
-                    <span>{t('settings.openAdmin')}</span>
+                    <span>Open Admin Console</span>
                   </button>
                 )}
 
@@ -455,7 +477,7 @@ export const Navbar: React.FC = () => {
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#FFB800]/15 text-[#FFB800] font-semibold hover:bg-[#FFB800]/25"
                   >
                     <UserCheck className="w-3.5 h-3.5" />
-                    <span>{t('settings.signInGoogleEmail')}</span>
+                    <span>Sign In with Google / Email</span>
                   </button>
                 )}
 
@@ -466,7 +488,7 @@ export const Navbar: React.FC = () => {
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-red-500/15 text-red-500 font-semibold hover:bg-red-500/25 ml-auto"
                   >
                     <LogOut className="w-3.5 h-3.5" />
-                    <span>{player.isGuest ? t('settings.exitGuest') : t('settings.signOut')}</span>
+                    <span>{player.isGuest ? 'Exit Guest Mode' : 'Sign Out'}</span>
                   </button>
                 ) : (
                   <button
@@ -477,7 +499,7 @@ export const Navbar: React.FC = () => {
                     }}
                     className="w-full py-2.5 rounded-xl bg-[#FFB800] text-[#030712] font-bold hover:bg-[#e5a600]"
                   >
-                    {t('settings.signInCreateAccount')}
+                    Sign In / Create Account
                   </button>
                 )}
               </div>
