@@ -1,4 +1,4 @@
-import { Coordinates, DifficultyLevel } from '../types/quest';
+import { AdventureMode, Coordinates, DifficultyLevel } from '../types/quest';
 
 const EARTH_RADIUS_METERS = 6_371_000;
 
@@ -70,16 +70,22 @@ export function getDifficultyMultiplier(difficulty: DifficultyLevel): number {
   }
 }
 
+export function getAdventureModeMultiplier(mode?: AdventureMode): number {
+  return mode === 'Expedition Challenge' ? 1.25 : 1;
+}
+
 export function computeRewardXp(
   baseXp: number,
   difficulty: DifficultyLevel,
   hintsUsed: number,
-  streakDays: number
+  streakDays: number,
+  adventureMode?: AdventureMode
 ): number {
   const multiplier = getDifficultyMultiplier(difficulty);
+  const modeMultiplier = getAdventureModeMultiplier(adventureMode);
   const hintPenalty = Math.min(0.45, Math.max(0, hintsUsed) * 0.12);
   const streakBonus = Math.min(0.3, Math.max(0, streakDays - 1) * 0.05);
-  const raw = baseXp * multiplier * (1 - hintPenalty) * (1 + streakBonus);
+  const raw = baseXp * multiplier * modeMultiplier * (1 - hintPenalty) * (1 + streakBonus);
   return Math.max(25, Math.round(raw));
 }
 

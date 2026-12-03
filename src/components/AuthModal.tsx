@@ -111,6 +111,7 @@ export const AuthModal: React.FC = () => {
     if (hydrated.isAdmin) {
       void seedDefaultLocationsIfEmptyInFirestore(locations).catch(() => {});
     }
+    let hasTeam = Boolean(hydrated.teamId);
     try {
       const [savedStamps, unlockedClues, completedDailyIds, fetchedTeam] = await Promise.all([
         fetchUserProgressFromFirestore(user.uid, locations),
@@ -122,6 +123,7 @@ export const AuthModal: React.FC = () => {
       setUnlockedClues(unlockedClues);
       setCompletedDailyChallengeIds(completedDailyIds);
       if (fetchedTeam) {
+        hasTeam = true;
         useQuestStore.getState().setTeam(fetchedTeam);
       }
     } catch {
@@ -132,9 +134,16 @@ export const AuthModal: React.FC = () => {
       postAuthView !== 'admin' &&
       !hydrated.isAdmin &&
       (authTab === 'register' || hydrated.welcomeBonusClaimed === false);
+    const shouldGoDashboardForTeam =
+      postAuthView !== 'admin' &&
+      !hydrated.isAdmin &&
+      mode === 'Team Adventure' &&
+      !hasTeam;
     const targetView = shouldGoHomeForWelcome
       ? 'home'
-      : postAuthView || (hydrated.isAdmin ? 'admin' : 'dashboard');
+      : shouldGoDashboardForTeam
+        ? 'dashboard'
+        : postAuthView || (hydrated.isAdmin ? 'admin' : 'dashboard');
     setPostAuthView(null);
     setActiveView(targetView);
   };
@@ -281,6 +290,13 @@ export const AuthModal: React.FC = () => {
                 )
               )}
             </div>
+            <p className="mt-2 text-[11px] text-[#030712]/75 dark:text-[#F5F1E8]/75 rounded-lg bg-[#102E2A]/5 dark:bg-white/5 px-2.5 py-1.5">
+              {mode === 'Solo Adventure'
+                ? 'Personal pace · Standard 1.0x credits & individual Explorer Passport.'
+                : mode === 'Team Adventure'
+                  ? 'Squad play · Create or join a squad with an invite code and pool credits together.'
+                  : 'Mastery trail · +25% Expedition bonus credits on verified mysteries.'}
+            </p>
           </div>
         )}
 

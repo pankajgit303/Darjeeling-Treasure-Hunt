@@ -223,6 +223,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
             qrToken: token.trim(),
             playerCoords,
             difficulty: difficultyToUse,
+            adventureMode: player?.adventureMode,
             hintsUsed,
             streakDays: player?.streakDays || 1,
             username: player?.username || 'Explorer',
@@ -504,6 +505,7 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
           playerCoords,
           username: player?.username || 'Explorer',
           uid: player?.uid || '',
+          adventureMode: player?.adventureMode,
         }),
       });
       const data = await res.json().catch(() => ({}));

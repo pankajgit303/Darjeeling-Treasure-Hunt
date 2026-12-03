@@ -17,14 +17,16 @@ export const QuestWorkspace: React.FC<QuestWorkspaceProps> = ({
   quotaExceeded,
   onOpenScanner,
 }) => {
-  const { language, t, tDiff } = useTranslation();
+  const { language, t, tDiff, tMode } = useTranslation();
   const {
     player,
+    team,
     locations,
     selectedLocationId,
     selectLocation,
     stamps,
     solvedRiddleIds,
+    setActiveView,
     setPostAuthView,
     setAuthModalOpen,
     startGuestSession,
@@ -84,10 +86,31 @@ export const QuestWorkspace: React.FC<QuestWorkspaceProps> = ({
             {t('quest.headerTitle')}
           </h1>
         </div>
-        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#FFB800]/35 bg-[#FFB800]/10 text-xs font-mono-tabular font-semibold text-[#FFB800]">
-          <Compass className="w-3.5 h-3.5" />
-          {t('quest.geofenceActive')}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {player.adventureMode === 'Team Adventure' ? (
+            <button
+              type="button"
+              onClick={() => setActiveView('dashboard')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#8B5CF6]/40 bg-[#8B5CF6]/12 text-xs font-semibold text-[#8B5CF6] hover:bg-[#8B5CF6]/20 transition-colors"
+            >
+              {team ? `Squad: ${team.name} · ${team.code}` : 'Team Adventure · Create / Join Squad'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setActiveView('dashboard')}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#10B981]/35 bg-[#10B981]/10 text-xs font-semibold text-[#10B981] hover:bg-[#10B981]/20 transition-colors"
+            >
+              {player.adventureMode === 'Expedition Challenge'
+                ? `${tMode(player.adventureMode)} · +25% Credits`
+                : tMode(player.adventureMode)}
+            </button>
+          )}
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[#FFB800]/35 bg-[#FFB800]/10 text-xs font-mono-tabular font-semibold text-[#FFB800]">
+            <Compass className="w-3.5 h-3.5" />
+            {t('quest.geofenceActive')}
+          </span>
+        </div>
       </div>
 
       {/* Horizontal Checkpoint Selector Strip */}

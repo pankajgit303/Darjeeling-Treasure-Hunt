@@ -354,7 +354,12 @@ export const PlayerDashboard: React.FC = () => {
                   <button
                     key={m}
                     type="button"
-                    onClick={() => updateAdventureSettings(m, normalizedDiff)}
+                    onClick={() => {
+                      updateAdventureSettings(m, normalizedDiff);
+                      if (m === 'Team Adventure' && !team) {
+                        document.getElementById('team-adventure-card')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                      }
+                    }}
                     className={`py-1.5 px-1 rounded-lg font-semibold border text-[11px] truncate transition-colors ${
                       player.adventureMode === m
                         ? 'bg-[#102E2A] text-[#F5F1E8] dark:bg-[#10B981] dark:text-[#030712] border-transparent'
@@ -365,6 +370,15 @@ export const PlayerDashboard: React.FC = () => {
                   </button>
                 ))}
               </div>
+              <p className="mt-1.5 text-[11px] text-[#030712]/70 dark:text-[#F5F1E8]/70">
+                {player.adventureMode === 'Solo Adventure'
+                  ? 'Personal pace · 1.0x standard credits.'
+                  : player.adventureMode === 'Team Adventure'
+                    ? team
+                      ? `Squad active: ${team.name} (${team.code})`
+                      : 'Squad mode · Create or join a squad below to pool credits.'
+                    : 'Expedition Challenge · +25% bonus credits on verified mysteries.'}
+              </p>
             </div>
           </div>
         </div>
@@ -471,7 +485,7 @@ export const PlayerDashboard: React.FC = () => {
       {/* Second Bento Row: Team Adventure + 6 Achievement Badges */}
       <div className="grid lg:grid-cols-12 gap-5">
         {/* Team Adventure Squad */}
-        <div className="lg:col-span-5 min-w-0 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-4 sm:p-6 space-y-4">
+        <div id="team-adventure-card" className="lg:col-span-5 min-w-0 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-4 sm:p-6 space-y-4">
           <h2 className="font-display text-lg font-bold flex items-center gap-2">
             <Users className="w-5 h-5 text-[#8B5CF6]" />
             {t('dash.teamAdventure')}

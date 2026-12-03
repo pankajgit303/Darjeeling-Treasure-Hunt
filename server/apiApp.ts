@@ -837,6 +837,7 @@ export function createApiApp(): express.Express {
       playerCoords,
       qrToken,
       difficulty = 'Hard',
+      adventureMode,
       hintsUsed = 0,
       streakDays = 1,
       username = 'Explorer',
@@ -846,6 +847,7 @@ export function createApiApp(): express.Express {
       playerCoords?: Coordinates | null;
       qrToken?: string;
       difficulty?: DifficultyLevel | string;
+      adventureMode?: 'Solo Adventure' | 'Team Adventure' | 'Expedition Challenge';
       hintsUsed?: number;
       streakDays?: number;
       username?: string;
@@ -940,7 +942,8 @@ export function createApiApp(): express.Express {
         target.baseXp,
         normalizedDifficulty,
         Number(hintsUsed) || 0,
-        Number(streakDays) || 1
+        Number(streakDays) || 1,
+        adventureMode
       );
       if (actorKey) {
         worldStore.markClaimedCheckpoint(actorKey, target.id);
@@ -1000,6 +1003,7 @@ export function createApiApp(): express.Express {
         imageBase64,
         mimeType = 'image/jpeg',
         difficulty = 'Hard',
+        adventureMode,
         language = 'en',
         hintsUsed = 0,
         streakDays = 1,
@@ -1011,6 +1015,7 @@ export function createApiApp(): express.Express {
         imageBase64?: string;
         mimeType?: string;
         difficulty?: DifficultyLevel | string;
+        adventureMode?: 'Solo Adventure' | 'Team Adventure' | 'Expedition Challenge';
         language?: LanguageCode;
         hintsUsed?: number;
         streakDays?: number;
@@ -1079,7 +1084,7 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      const xpAwarded = computeRewardXp(target.baseXp, normalizedDifficulty, hintsUsed, streakDays);
+      const xpAwarded = computeRewardXp(target.baseXp, normalizedDifficulty, hintsUsed, streakDays, adventureMode);
       if (getConfiguredGeminiKeys().length === 0) {
         res.status(503).json({
           error: 'GEMINI_API_KEY is not configured in Settings > Secrets. Photo verification requires Gemini Vision.',

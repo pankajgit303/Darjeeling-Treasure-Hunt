@@ -282,6 +282,7 @@ export const RiddleEnginePanel: React.FC<RiddleEnginePanelProps> = ({
           qrToken: qrInput.trim(),
           playerCoords,
           difficulty: currentDifficulty,
+          adventureMode: player?.adventureMode,
           hintsUsed,
           streakDays: player?.streakDays || 1,
           username: player?.username || 'Explorer',
