@@ -365,14 +365,36 @@ export const LandmarkScannerModal: React.FC<LandmarkScannerModalProps> = ({
       return;
     }
     stopCamera();
-    setMimeType(file.type || 'image/jpeg');
     setScanResult(null);
     setError(null);
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setPreviewDataUrl(reader.result);
-      }
+      if (typeof reader.result !== 'string') return;
+      const rawDataUrl = reader.result;
+      const img = new Image();
+      img.onload = () => {
+        const maxSide = 1280;
+        const scale = Math.min(1, maxSide / Math.max(img.width || 1, img.height || 1));
+        const targetW = Math.max(1, Math.round(img.width * scale));
+        const targetH = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          setMimeType('image/jpeg');
+          setPreviewDataUrl(canvas.toDataURL('image/jpeg', 0.85));
+        } else {
+          setMimeType(file.type || 'image/jpeg');
+          setPreviewDataUrl(rawDataUrl);
+        }
+      };
+      img.onerror = () => {
+        setMimeType(file.type || 'image/jpeg');
+        setPreviewDataUrl(rawDataUrl);
+      };
+      img.src = rawDataUrl;
     };
     reader.readAsDataURL(file);
   };

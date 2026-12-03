@@ -1,15 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Send, X } from 'lucide-react';
+import { RotateCcw, Send, X } from 'lucide-react';
 import { useQuestStore } from '../store/questStore';
 import { LanguageCode } from '../types/quest';
+import { normalizeDifficulty } from '../utils/questLogic';
 
 interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
+  isError?: boolean;
   retryPrompt?: string;
 }
 
 const ASSISTANT_LOGO_SRC = '/assets/aistudio/Screenshot_2026-12-03_171820_85f9718d.png';
+
+const INITIAL_WELCOME_MESSAGE: ChatMessage = {
+  role: 'assistant',
+  text: 'Namaste Explorer! I am your CLOUDSPIRE – DARJEELING AI Guide. Ask me for subtle riddle clues, logic help, Darjeeling heritage stories, or trail guidance in English, বাংলা, हिन्दी, or नेपाली.',
+};
 
 const AssistantLogo: React.FC<{ className?: string }> = ({ className = 'w-9 h-9' }) => (
   <span
@@ -28,9 +35,13 @@ export const QuestBotWidget: React.FC = () => {
   const {
     questBotOpen,
     setQuestBotOpen,
+    locations,
     selectedLocationId,
+    activeRiddle,
+    solvedRiddleIds,
     stamps,
     player,
+    playerCoords,
     preferredDifficulty,
     preferredLanguage,
     updateAdventureSettings,
@@ -39,15 +50,17 @@ export const QuestBotWidget: React.FC = () => {
 
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      role: 'assistant',
-      text: 'Namaste Explorer! I am your CLOUDSPIRE – DARJEELING AI Guide. Ask me for subtle riddle clues, logic help, Darjeeling heritage stories, or trail guidance in English, বাংলা, हिन्दी, or नेपाली.',
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>([INITIAL_WELCOME_MESSAGE]);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const activeLanguage: LanguageCode = player?.language || preferredLanguage || 'en';
+  const activeDifficulty = normalizeDifficulty(player?.difficulty || preferredDifficulty || 'Hard');
+  const selectedLocation = locations.find((l) => l.id === selectedLocationId) || locations[0];
+  const isLocationUnlocked = Boolean(
+    selectedLocation &&
+      (stamps.some((s) => s.locationId === selectedLocation.id) ||
+        solvedRiddleIds.includes(selectedLocation.id))
+  );
 
   useEffect(() => {
     if (!questBotOpen) return;
@@ -69,9 +82,19 @@ export const QuestBotWidget: React.FC = () => {
     const clean = textToSend.trim();
     if (!clean || sending) return;
 
+    const priorCleanMessages = messages.filter((m) => !m.isError && !m.retryPrompt);
+    const historyToSend = priorCleanMessages
+      .slice(1) // omit static initial welcome greeting
+      .slice(-8)
+      .map(({ role, text }) => ({ role, text }));
+
+    if (isRetry && historyToSend.length > 0 && historyToSend[historyToSend.length - 1].role === 'user' && historyToSend[historyToSend.length - 1].text === clean) {
+      historyToSend.pop();
+    }
+
     const baseMessages = isRetry
-      ? messages.filter((m) => !m.retryPrompt)
-      : [...messages, { role: 'user' as const, text: clean }];
+      ? priorCleanMessages
+      : [...priorCleanMessages, { role: 'user' as const, text: clean }];
     setMessages(baseMessages);
     if (!isRetry) {
       setInput('');
@@ -79,6 +102,9 @@ export const QuestBotWidget: React.FC = () => {
     setSending(true);
 
     try {
+      const activeRiddleForLocation =
+        activeRiddle && activeRiddle.locationId === selectedLocationId ? activeRiddle : null;
+
       const res = await fetch('/api/questbot/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -86,9 +112,13 @@ export const QuestBotWidget: React.FC = () => {
           message: clean,
           language: activeLanguage,
           activeLocationId: selectedLocationId,
-          isUnlocked: stamps.some((s) => s.locationId === selectedLocationId),
+          isUnlocked: isLocationUnlocked,
           unlockedCount: stamps.length,
-          history: baseMessages.slice(-6).map(({ role, text }) => ({ role, text })),
+          difficulty: activeDifficulty,
+          activeRiddlePrompt: activeRiddleForLocation?.prompt || '',
+          hintsRevealed: activeRiddleForLocation?.hintsRevealed || [],
+          playerCoords,
+          history: historyToSend,
         }),
       });
       const rawText = await res.text();
@@ -101,13 +131,14 @@ export const QuestBotWidget: React.FC = () => {
       if (!res.ok) {
         const fallbackText =
           res.status === 404
-            ? 'Cloudspire AI Guide endpoint (/api/questbot/chat) was not found (HTTP 404). Ensure the backend server is running and GEMINI_API_KEY is configured.'
+            ? 'Cloudspire AI Guide endpoint (/api/questbot/chat) was not found (HTTP 404). Ensure the backend server is running.'
             : `Cloudspire AI Guide is temporarily unreachable (HTTP ${res.status}).`;
         setMessages([
           ...baseMessages,
           {
             role: 'assistant',
             text: data.error || fallbackText,
+            isError: true,
             retryPrompt: data.retryable === false ? undefined : clean,
           },
         ]);
@@ -127,6 +158,7 @@ export const QuestBotWidget: React.FC = () => {
         {
           role: 'assistant',
           text: 'Connection interrupted reaching Cloudspire AI Guide. Please retry in a moment.',
+          isError: true,
           retryPrompt: clean,
         },
       ]);
@@ -134,6 +166,14 @@ export const QuestBotWidget: React.FC = () => {
       setSending(false);
     }
   };
+
+  const quickChips = isLocationUnlocked
+    ? [
+        `Tell me about ${selectedLocation?.name || 'this landmark'}`,
+        'Darjeeling weather & trail tips',
+        'How to verify within 100m',
+      ]
+    : ['Give a subtle clue', 'Darjeeling heritage', 'How to verify within 100m'];
 
   return (
     <>
@@ -157,12 +197,16 @@ export const QuestBotWidget: React.FC = () => {
                 <div className="min-w-0">
                   <p className="text-sm font-bold truncate">CLOUDSPIRE AI Guide</p>
                   <p className="text-[11px] text-[#F5F1E8]/75 truncate">
-                    Real Gemini Heritage Assistant · 4 Languages
+                    {selectedLocation
+                      ? isLocationUnlocked
+                        ? `${selectedLocation.name} · Gemini Assistant`
+                        : `Mystery #${selectedLocation.order} · 4 Languages`
+                      : 'Gemini Heritage Assistant · 4 Languages'}
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <label htmlFor="questbot-lang" className="sr-only">
                   AI Guide Language
                 </label>
@@ -185,6 +229,16 @@ export const QuestBotWidget: React.FC = () => {
                 </select>
                 <button
                   type="button"
+                  onClick={() => setMessages([INITIAL_WELCOME_MESSAGE])}
+                  disabled={sending || messages.length <= 1}
+                  title="Reset conversation"
+                  aria-label="Reset conversation"
+                  className="p-1.5 rounded-lg hover:bg-white/10 disabled:opacity-40 transition-colors"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
                   onClick={() => setQuestBotOpen(false)}
                   aria-label="Close AI Bot"
                   className="p-1.5 rounded-lg hover:bg-white/10 transition-colors"
@@ -204,7 +258,7 @@ export const QuestBotWidget: React.FC = () => {
                   className={`p-3 rounded-xl max-w-[88%] leading-relaxed ${
                     m.role === 'user'
                       ? 'ml-auto bg-[#102E2A] text-[#F5F1E8]'
-                      : m.retryPrompt
+                      : m.isError || m.retryPrompt
                         ? 'mr-auto bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/25'
                         : 'mr-auto bg-white dark:bg-[#102E2A]/45 text-[#030712] dark:text-[#F5F1E8] border border-[#102E2A]/10 dark:border-white/10'
                   }`}
@@ -230,7 +284,7 @@ export const QuestBotWidget: React.FC = () => {
             </div>
 
             <div className="px-4 pb-2.5 flex flex-wrap gap-1.5 shrink-0">
-              {['Give a subtle clue', 'Darjeeling heritage', 'How to verify within 100m'].map((chip) => (
+              {quickChips.map((chip) => (
                 <button
                   key={chip}
                   type="button"

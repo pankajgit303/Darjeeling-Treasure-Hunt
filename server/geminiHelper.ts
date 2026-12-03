@@ -128,6 +128,16 @@ export function parseGeminiApiError(err: unknown): ParsedGeminiError {
     };
   }
 
+  if (numericCode === 400 || upstreamStatus === 'INVALID_ARGUMENT') {
+    return {
+      statusCode: 400,
+      code: 'GEMINI_INVALID_REQUEST',
+      userMessage: rawMessage || 'Gemini rejected the request payload.',
+      retryable: false,
+      upstreamStatus: upstreamStatus || 'INVALID_ARGUMENT',
+    };
+  }
+
   if (
     normalized.includes('ECONNRESET') ||
     normalized.includes('ETIMEDOUT') ||
@@ -214,4 +224,31 @@ export async function generateContentWithRetry(
   }
 
   throw lastError;
+}
+
+export function safeParseGeminiJson<T>(rawText: string | undefined | null): T | null {
+  if (!rawText || typeof rawText !== 'string') return null;
+  let cleaned = rawText.trim();
+  if (!cleaned) return null;
+
+  // Strip optional ```json ... ``` markdown fences
+  const fenceMatch = cleaned.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  if (fenceMatch && fenceMatch[1]) {
+    cleaned = fenceMatch[1].trim();
+  }
+
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      try {
+        return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1)) as T;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  }
 }

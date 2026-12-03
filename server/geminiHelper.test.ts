@@ -6,6 +6,7 @@ import {
   generateContentWithRetry,
   parseGeminiApiError,
   PRIMARY_GEMINI_MODEL,
+  safeParseGeminiJson,
 } from './geminiHelper';
 
 test('parseGeminiApiError extracts clean 503 UNAVAILABLE guidance from raw JSON error', () => {
@@ -138,4 +139,26 @@ test('generateContentWithRetry falls back immediately when primary model returns
 
   assert.deepEqual(modelsUsed, [PRIMARY_GEMINI_MODEL, FALLBACK_GEMINI_MODEL]);
   assert.equal(res.text, 'fallback on 404');
+});
+
+test('safeParseGeminiJson handles plain JSON, markdown fences, and prose-wrapped JSON', () => {
+  assert.deepEqual(safeParseGeminiJson<{ ok: boolean }>('{"ok":true}'), { ok: true });
+  assert.deepEqual(
+    safeParseGeminiJson<{ riddle: string }>('```json\n{"riddle":"Misty summit"}\n```'),
+    { riddle: 'Misty summit' }
+  );
+  assert.deepEqual(
+    safeParseGeminiJson<{ correct: boolean }>('Result:\n{"correct":false}\nDone.'),
+    { correct: false }
+  );
+  assert.equal(safeParseGeminiJson('not json at all'), null);
+  assert.equal(safeParseGeminiJson(undefined), null);
+});
+
+test('parseGeminiApiError handles 400 INVALID_ARGUMENT without crashing', () => {
+  const err = new Error('{"error":{"code":400,"message":"Invalid argument in request","status":"INVALID_ARGUMENT"}}');
+  const parsed = parseGeminiApiError(err);
+  assert.equal(parsed.statusCode, 400);
+  assert.equal(parsed.code, 'GEMINI_INVALID_REQUEST');
+  assert.equal(parsed.retryable, false);
 });
