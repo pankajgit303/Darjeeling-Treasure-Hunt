@@ -162,3 +162,43 @@ test('parseGeminiApiError handles 400 INVALID_ARGUMENT without crashing', () => 
   assert.equal(parsed.code, 'GEMINI_INVALID_REQUEST');
   assert.equal(parsed.retryable, false);
 });
+
+test('generateContentWithRetry retries fallback model when fallback also encounters transient 503', async () => {
+  const modelsUsed: string[] = [];
+  let fallbackCalls = 0;
+  const fakeAi = {
+    models: {
+      generateContent: async ({ model }: { model: string }) => {
+        modelsUsed.push(model);
+        if (model === PRIMARY_GEMINI_MODEL) {
+          throw new Error('{"error":{"code":503,"status":"UNAVAILABLE"}}');
+        }
+        fallbackCalls++;
+        if (fallbackCalls === 1) {
+          throw new Error('{"error":{"code":503,"status":"UNAVAILABLE"}}');
+        }
+        return { text: 'fallback recovered on second attempt' } as GenerateContentResponse;
+      },
+    },
+  } as unknown as Pick<GoogleGenAI, 'models'>;
+
+  const res = await generateContentWithRetry(
+    fakeAi,
+    { model: PRIMARY_GEMINI_MODEL, contents: 'hello' },
+    {
+      maxPrimaryAttempts: 2,
+      maxFallbackAttempts: 2,
+      baseDelayMs: 1,
+      sleep: async () => {},
+    }
+  );
+
+  assert.deepEqual(modelsUsed, [
+    PRIMARY_GEMINI_MODEL,
+    PRIMARY_GEMINI_MODEL,
+    FALLBACK_GEMINI_MODEL,
+    FALLBACK_GEMINI_MODEL,
+  ]);
+  assert.equal(res.text, 'fallback recovered on second attempt');
+});
+

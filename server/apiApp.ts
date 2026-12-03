@@ -41,22 +41,82 @@ function sendGeminiError(res: Response, err: unknown) {
   });
 }
 
-export function getGeminiClient(): GoogleGenAI | null {
-  const apiKey =
-    process.env.GEMINI_API_KEY?.trim() ||
-    process.env.GOOGLE_API_KEY?.trim() ||
-    process.env.API_KEY?.trim();
-  if (!apiKey || apiKey === 'MY_GEMINI_API_KEY') {
-    return null;
+export function getConfiguredGeminiKeys(): string[] {
+  const candidates = [
+    process.env.GEMINI_API_KEY,
+    ...(process.env.GEMINI_API_KEYS ? process.env.GEMINI_API_KEYS.split(',') : []),
+    process.env.GEMINI_API_KEY_2,
+    process.env.GEMINI_API_KEY_BACKUP,
+    process.env.GOOGLE_API_KEY,
+    process.env.API_KEY,
+  ];
+  const seen = new Set<string>();
+  const keys: string[] = [];
+  for (const raw of candidates) {
+    const clean = (raw || '').trim();
+    if (!clean || clean === 'MY_GEMINI_API_KEY' || seen.has(clean)) continue;
+    seen.add(clean);
+    keys.push(clean);
   }
+  return keys;
+}
+
+export function getGeminiClient(): GoogleGenAI | null {
+  const [primaryKey] = getConfiguredGeminiKeys();
+  if (!primaryKey) return null;
   return new GoogleGenAI({
-    apiKey,
+    apiKey: primaryKey,
     httpOptions: {
       headers: {
         'User-Agent': 'aistudio-build',
       },
     },
   });
+}
+
+export async function generateWithConfiguredKeys(
+  params: Parameters<typeof generateContentWithRetry>[1],
+  options?: {
+    createClient?: (apiKey: string) => Pick<GoogleGenAI, 'models'>;
+    retryOptions?: Parameters<typeof generateContentWithRetry>[2];
+  }
+) {
+  const keys = getConfiguredGeminiKeys();
+  if (keys.length === 0) {
+    throw new Error('GEMINI_NOT_CONFIGURED');
+  }
+  const createClient =
+    options?.createClient ??
+    ((apiKey: string) =>
+      new GoogleGenAI({
+        apiKey,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      }));
+
+  let lastError: unknown;
+  for (let i = 0; i < keys.length; i++) {
+    const client = createClient(keys[i]);
+    try {
+      return await generateContentWithRetry(client, params, options?.retryOptions);
+    } catch (err) {
+      lastError = err;
+      const parsed = parseGeminiApiError(err);
+      const canFailoverKey =
+        i < keys.length - 1 &&
+        (parsed.retryable ||
+          parsed.code === 'GEMINI_AUTH_ERROR' ||
+          parsed.code === 'RATE_LIMITED' ||
+          parsed.code === 'MODEL_UNAVAILABLE');
+      if (!canFailoverKey) {
+        throw err;
+      }
+    }
+  }
+  throw lastError;
 }
 
 // Simple sliding-window rate limiter per IP for /api/*
@@ -333,8 +393,7 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      const ai = getGeminiClient();
-      if (!ai) {
+      if (getConfiguredGeminiKeys().length === 0) {
         res.status(503).json({
           error: 'GEMINI_API_KEY is not configured in Settings > Secrets. Add it to auto-draft mysteries with AI.',
           code: 'GEMINI_NOT_CONFIGURED',
@@ -356,7 +415,7 @@ export function createApiApp(): express.Express {
         .filter(Boolean)
         .join('\n');
 
-      const response = await generateContentWithRetry(ai, {
+      const response = await generateWithConfiguredKeys({
         model: MODEL_TEXT,
         contents: promptText,
         config: {
@@ -497,8 +556,7 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      const ai = getGeminiClient();
-      if (!ai) {
+      if (getConfiguredGeminiKeys().length === 0) {
         res.status(503).json({
           error: 'GEMINI_API_KEY is not configured in Settings > Secrets. Add it to generate fresh AI clues.',
           code: 'GEMINI_NOT_CONFIGURED',
@@ -518,7 +576,7 @@ export function createApiApp(): express.Express {
         `3. Also provide 3 progressive hints (from subtle to clear) in ${langName}.`,
       ].join('\n');
 
-      const response = await generateContentWithRetry(ai, {
+      const response = await generateWithConfiguredKeys({
         model: MODEL_TEXT,
         contents: promptText,
         config: {
@@ -577,8 +635,7 @@ export function createApiApp(): express.Express {
         res.status(400).json({ error: 'Invalid locationId.' });
         return;
       }
-      const ai = getGeminiClient();
-      if (!ai) {
+      if (getConfiguredGeminiKeys().length === 0) {
         res.status(503).json({
           error: 'GEMINI_API_KEY is not configured in Settings > Secrets.',
           code: 'GEMINI_NOT_CONFIGURED',
@@ -588,7 +645,7 @@ export function createApiApp(): express.Express {
       }
 
       const langName = LANGUAGE_LABELS[language] || 'English';
-      const response = await generateContentWithRetry(ai, {
+      const response = await generateWithConfiguredKeys({
         model: MODEL_TEXT,
         contents: `Target landmark: ${target.canonicalName}. Facts: ${target.verifiedFacts}. Current riddle: ${currentRiddle}. Give a single concise progressive hint (level ${hintLevel} of 3) in ${langName} without directly naming "${target.canonicalName}".`,
       });
@@ -619,6 +676,7 @@ export function createApiApp(): express.Express {
         locationId,
         answer,
         difficulty = 'Hard',
+        language = 'en',
         hintsUsed = 0,
         streakDays = 1,
         playerCoords,
@@ -629,6 +687,7 @@ export function createApiApp(): express.Express {
         locationId?: string;
         answer?: string;
         difficulty?: DifficultyLevel | string;
+        language?: LanguageCode;
         hintsUsed?: number;
         streakDays?: number;
         playerCoords?: Coordinates | null;
@@ -637,6 +696,7 @@ export function createApiApp(): express.Express {
         username?: string;
       };
       const normalizedDifficulty = normalizeDifficulty(difficulty);
+      const langName = LANGUAGE_LABELS[language] || 'English';
 
       const target = locationId ? worldStore.getLocationTarget(locationId) : undefined;
       if (!target) {
@@ -665,11 +725,10 @@ export function createApiApp(): express.Express {
         : '';
 
       if (!isCorrect) {
-        const ai = getGeminiClient();
-        if (ai) {
-          const evalResponse = await generateContentWithRetry(ai, {
+        if (getConfiguredGeminiKeys().length > 0) {
+          const evalResponse = await generateWithConfiguredKeys({
             model: MODEL_TEXT,
-            contents: `Expected Darjeeling landmark: "${target.canonicalName}" (aliases: ${target.acceptedAliases.join(', ')}). Player submitted answer: "${answer.slice(0, 120)}". Is the player referring to this exact landmark (including minor spelling variations or translations in Bengali/Hindi/Nepali)?`,
+            contents: `Expected Darjeeling landmark: "${target.canonicalName}" (aliases: ${target.acceptedAliases.join(', ')}). Player submitted answer: "${answer.slice(0, 120)}". Is the player referring to this exact landmark (including minor spelling variations or translations in Bengali/Hindi/Nepali)? Write the brief helpful "feedback" message in ${langName} without revealing the landmark name when incorrect.`,
             config: {
               responseMimeType: 'application/json',
               responseSchema: {
@@ -737,6 +796,13 @@ export function createApiApp(): express.Express {
         }
       }
 
+      const successFeedbackByLang: Record<LanguageCode, string> = {
+        en: `Mystery solved! Map and route to ${target.canonicalName} are now unlocked. Reach within 100 m and complete QR or photo verification to earn +${potentialXp} credits.`,
+        bn: `রহস্য সমাধান হয়েছে! ${target.canonicalName}-এর মানচিত্র ও রুট আনলক হয়েছে। +${potentialXp} ক্রেডিট পেতে ১০০ মিটারের মধ্যে পৌঁছে QR বা ফটো যাচাই সম্পন্ন করুন।`,
+        hi: `पहेली सुलझ गई! ${target.canonicalName} का मानचित्र और मार्ग अनलॉक हो गया है। +${potentialXp} क्रेडिट पाने के लिए 100 मीटर के भीतर पहुँचें और QR या फोटो सत्यापन पूरा करें।`,
+        ne: `रहस्य सुल्झियो! ${target.canonicalName} को नक्सा र मार्ग खुलेको छ। +${potentialXp} क्रेडिट पाउन १०० मिटर भित्र पुगेर QR वा फोटो प्रमाणिकरण पूरा गर्नुहोस्।`,
+      };
+
       res.json({
         correct: true,
         riddleDecoded: true,
@@ -744,7 +810,7 @@ export function createApiApp(): express.Express {
         distanceMeters,
         potentialXp,
         xpAwarded: 0,
-        feedback: `Mystery solved! Map and route to ${target.canonicalName} are now unlocked. Reach within 100 m and verify a destination photo to earn +${potentialXp} credits.`,
+        feedback: successFeedbackByLang[language] || successFeedbackByLang.en,
         suspicious,
         speedKmh,
       });
@@ -753,18 +819,26 @@ export function createApiApp(): express.Express {
     }
   });
 
-  // 4. Server-Side Real-World GPS + QR Verification
+  // 4. Server-Side Real-World GPS + QR Verification (Awards Credits Once When <= 100m)
   app.post('/api/checkpoints/verify-gps', (req, res) => {
     const {
       locationId,
       playerCoords,
       qrToken,
+      difficulty = 'Hard',
+      hintsUsed = 0,
+      streakDays = 1,
       username = 'Explorer',
+      uid = '',
     } = req.body as {
       locationId?: string;
       playerCoords?: Coordinates | null;
       qrToken?: string;
+      difficulty?: DifficultyLevel | string;
+      hintsUsed?: number;
+      streakDays?: number;
       username?: string;
+      uid?: string;
     };
     const target = locationId ? worldStore.getLocationTarget(locationId) : undefined;
     if (!target) {
@@ -827,10 +901,46 @@ export function createApiApp(): express.Express {
         return;
       }
 
+      const explicitUsername =
+        typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+      const actorKey =
+        typeof uid === 'string' && uid.trim()
+          ? uid.trim().toLowerCase()
+          : explicitUsername && explicitUsername !== 'explorer'
+            ? explicitUsername
+            : '';
+
+      if (actorKey && worldStore.hasClaimedCheckpoint(actorKey, target.id)) {
+        res.status(409).json({
+          verified: true,
+          method: 'qr',
+          duplicateReward: true,
+          checkpointUnlocked: false,
+          xpAwarded: 0,
+          distanceMeters,
+          error:
+            'Duplicate reward prevented: you have already verified and claimed credits for this mystery.',
+        });
+        return;
+      }
+
+      const normalizedDifficulty = normalizeDifficulty(difficulty);
+      const xpAwarded = computeRewardXp(
+        target.baseXp,
+        normalizedDifficulty,
+        Number(hintsUsed) || 0,
+        Number(streakDays) || 1
+      );
+      if (actorKey) {
+        worldStore.markClaimedCheckpoint(actorKey, target.id);
+      }
+
       res.json({
         verified: true,
         method: 'qr',
+        checkpointUnlocked: true,
         distanceMeters,
+        xpAwarded,
         stampCode: target.stampCode,
         historyExplanation: target.verifiedFacts,
       });
@@ -865,6 +975,7 @@ export function createApiApp(): express.Express {
       method: 'gps',
       distanceMeters,
       requiredRadiusMeters: effectiveRadiusMeters,
+      xpAwarded: 0,
       stampCode: inGeofence ? target.stampCode : null,
       historyExplanation: inGeofence ? target.verifiedFacts : null,
     });
@@ -878,6 +989,7 @@ export function createApiApp(): express.Express {
         imageBase64,
         mimeType = 'image/jpeg',
         difficulty = 'Hard',
+        language = 'en',
         hintsUsed = 0,
         streakDays = 1,
         playerCoords,
@@ -888,6 +1000,7 @@ export function createApiApp(): express.Express {
         imageBase64?: string;
         mimeType?: string;
         difficulty?: DifficultyLevel | string;
+        language?: LanguageCode;
         hintsUsed?: number;
         streakDays?: number;
         playerCoords?: Coordinates | null;
@@ -895,6 +1008,7 @@ export function createApiApp(): express.Express {
         uid?: string;
       };
       const normalizedDifficulty = normalizeDifficulty(difficulty);
+      const langName = LANGUAGE_LABELS[language] || 'English';
 
       const target = locationId ? worldStore.getLocationTarget(locationId) : undefined;
       if (!target) {
@@ -902,10 +1016,17 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      const actorKey = (uid || username || '').trim().toLowerCase();
+      const explicitUsername =
+        typeof req.body?.username === 'string' ? req.body.username.trim().toLowerCase() : '';
+      const actorKey =
+        typeof uid === 'string' && uid.trim()
+          ? uid.trim().toLowerCase()
+          : explicitUsername && explicitUsername !== 'explorer'
+            ? explicitUsername
+            : '';
       if (actorKey && worldStore.hasClaimedCheckpoint(actorKey, target.id)) {
         res.status(409).json({
-          error: 'Duplicate reward prevented: you have already photo-verified and claimed credits for this mystery.',
+          error: 'Duplicate reward prevented: you have already verified and claimed credits for this mystery.',
           duplicateReward: true,
           checkpointUnlocked: false,
           xpAwarded: 0,
@@ -948,8 +1069,7 @@ export function createApiApp(): express.Express {
       }
 
       const xpAwarded = computeRewardXp(target.baseXp, normalizedDifficulty, hintsUsed, streakDays);
-      const ai = getGeminiClient();
-      if (!ai) {
+      if (getConfiguredGeminiKeys().length === 0) {
         res.status(503).json({
           error: 'GEMINI_API_KEY is not configured in Settings > Secrets. Photo verification requires Gemini Vision.',
           code: 'GEMINI_NOT_CONFIGURED',
@@ -964,7 +1084,7 @@ export function createApiApp(): express.Express {
           ? 'image/jpeg'
           : mimeType.toLowerCase()
         : 'image/jpeg';
-      const response = await generateContentWithRetry(ai, {
+      const response = await generateWithConfiguredKeys({
         model: MODEL_TEXT,
         contents: {
           parts: [
@@ -980,6 +1100,7 @@ export function createApiApp(): express.Express {
                 `Hidden expected landmark: "${target.canonicalName}".`,
                 `Verified landmark facts: ${target.verifiedFacts}`,
                 `Determine what the image depicts, whether it plausibly matches "${target.canonicalName}" (or authentic scenery/structures at it), and give a confidence score (0-100).`,
+                `Write "detectedLandmark", "historicalSignificance", "culturalInformation", and "feedback" in ${langName}.`,
                 `CRITICAL MYSTERY RULE: If matchesExpected is false (or confidence < 55), you MUST NOT mention, hint at, or reveal "${target.canonicalName}" anywhere in detectedLandmark, historicalSignificance, culturalInformation, or feedback. Leave historicalSignificance and culturalInformation brief and general when unmatched.`,
                 `Only reveal authentic historical and cultural significance of "${target.canonicalName}" when matchesExpected is true.`,
               ].join('\n'),
@@ -1083,8 +1204,7 @@ export function createApiApp(): express.Express {
         return;
       }
 
-      const ai = getGeminiClient();
-      if (!ai) {
+      if (getConfiguredGeminiKeys().length === 0) {
         res.status(503).json({
           error: 'GEMINI_API_KEY is not configured in Settings > Secrets. Add your key to chat with Cloudspire AI Guide.',
           code: 'GEMINI_NOT_CONFIGURED',
@@ -1191,7 +1311,7 @@ export function createApiApp(): express.Express {
         parts: [{ text: turn.text }],
       }));
 
-      const response = await generateContentWithRetry(ai, {
+      const response = await generateWithConfiguredKeys({
         model: MODEL_TEXT,
         contents,
         config: {

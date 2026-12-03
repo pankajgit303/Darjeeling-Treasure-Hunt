@@ -21,6 +21,8 @@ import { TreasureUnlockModal } from './components/TreasureUnlockModal';
 import {
   auth,
   buildProfileFromFirebaseUser,
+  fetchTodayDailyChallengesFromFirestore,
+  fetchUnlockedCluesFromFirestore,
   fetchUserProgressFromFirestore,
   seedDefaultLocationsIfEmptyInFirestore,
   subscribeLocationsFromFirestore,
@@ -73,6 +75,8 @@ export default function App() {
     theme,
     activeView,
     introComplete,
+    player,
+    preferredLanguage,
     setActiveView,
     setIntroComplete,
     setAuthenticatedPlayer,
@@ -80,6 +84,7 @@ export default function App() {
     hydrateWorldData,
     setLocationsFromLiveSync,
   } = useQuestStore();
+  const activeLanguage = player?.language || preferredLanguage || 'en';
 
   const [quotaExceeded, setQuotaExceeded] = useState(
     () => typeof window !== 'undefined' && window.__gmpFallbackReason === 'quota'
@@ -126,6 +131,11 @@ export default function App() {
   useEffect(() => {
     document.documentElement.classList.toggle('dark', theme === 'dark');
   }, [theme]);
+
+  // Keep <html lang="..."> synced with selected expedition language
+  useEffect(() => {
+    document.documentElement.lang = activeLanguage;
+  }, [activeLanguage]);
 
   // Listen for Case A Google Maps quota exceeded signal
   useEffect(() => {
@@ -177,8 +187,14 @@ export default function App() {
             void seedDefaultLocationsIfEmptyInFirestore(useQuestStore.getState().locations).catch(() => {});
           }
           const locs = useQuestStore.getState().locations;
-          const stamps = await fetchUserProgressFromFirestore(fbUser.uid, locs);
+          const [stamps, unlockedClues, completedDailyIds] = await Promise.all([
+            fetchUserProgressFromFirestore(fbUser.uid, locs),
+            fetchUnlockedCluesFromFirestore(fbUser.uid).catch(() => ({})),
+            fetchTodayDailyChallengesFromFirestore(fbUser.uid).catch(() => []),
+          ]);
           setStamps(stamps);
+          useQuestStore.getState().setUnlockedClues(unlockedClues);
+          useQuestStore.getState().setCompletedDailyChallengeIds(completedDailyIds);
         })
         .catch(() => {});
     });

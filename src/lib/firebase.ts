@@ -23,6 +23,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -43,7 +44,23 @@ import {
   PlayerProfile,
   TeamInfo,
 } from '../types/quest';
-import { generatePassportId, normalizeDifficulty } from '../utils/questLogic';
+import {
+  buildClueDocId,
+  CLUE_COST_CREDITS,
+  ClueNumber,
+  sanitizeLocationDocSegment,
+} from '../utils/clueCredits';
+import {
+  WELCOME_CREDITS,
+  buildCluePurchaseTxId,
+  buildDailyBonusTxId,
+  buildMysteryRewardTxId,
+  buildWelcomeTxId,
+  evaluateWelcomeCreditsForProfile,
+  getIstDateKey,
+  isValidVerificationMethodForMysteryCredits,
+} from '../utils/creditSystem';
+import { calculateLevelFromXp, generatePassportId, normalizeDifficulty } from '../utils/questLogic';
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
@@ -389,6 +406,26 @@ function sanitizeAvatarUrl(raw?: string | null): string {
 }
 
 const profileSyncInFlight = new Map<string, Promise<PlayerProfile>>();
+const userCreditTxQueues = new Map<string, Promise<unknown>>();
+
+function enqueueUserCreditTx<T>(uid: string, task: () => Promise<T>): Promise<T> {
+  const prev = userCreditTxQueues.get(uid) || Promise.resolve();
+  const run = prev.then(task, task);
+  const cleanup = run.then(
+    () => {
+      if (userCreditTxQueues.get(uid) === cleanup) {
+        userCreditTxQueues.delete(uid);
+      }
+    },
+    () => {
+      if (userCreditTxQueues.get(uid) === cleanup) {
+        userCreditTxQueues.delete(uid);
+      }
+    }
+  );
+  userCreditTxQueues.set(uid, cleanup);
+  return run;
+}
 
 export async function syncUserProfileToFirestore(
   profile: PlayerProfile,
@@ -410,6 +447,8 @@ export async function syncUserProfileToFirestore(
     const safeUsername = rawUsername.length >= 2 ? rawUsername : 'Cloudspire Explorer';
     const publicPath = `users/${uid}`;
     const publicRef = doc(db, 'users', uid);
+    const welcomeTxId = buildWelcomeTxId();
+    const welcomeRef = doc(db, 'users', uid, 'creditTransactions', welcomeTxId);
     const isAdmin = await resolveAdminStatus(auth.currentUser!);
     let mergedProfile: PlayerProfile = {
       ...profile,
@@ -421,92 +460,154 @@ export async function syncUserProfileToFirestore(
     };
 
     try {
-      let existingUserSnap;
-      try {
-        existingUserSnap = await getDocFromServer(publicRef);
-      } catch {
-        existingUserSnap = await getDoc(publicRef);
-      }
+      const txResult = await enqueueUserCreditTx(uid, () =>
+        runTransaction(db, async (tx) => {
+          const [existingUserSnap, welcomeSnap] = await Promise.all([
+            tx.get(publicRef),
+            tx.get(welcomeRef),
+          ]);
 
-      if (existingUserSnap.exists()) {
-        const data = existingUserSnap.data();
-        const persistedPassportId =
-          typeof data.passportId === 'string' && data.passportId.length >= 4
-            ? data.passportId
-            : profile.passportId || generatePassportId(uid);
-        const persistedXp =
-          typeof data.xp === 'number' ? Math.max(profile.xp, Math.round(data.xp)) : Math.max(0, Math.round(profile.xp));
-        const persistedLevel =
-          typeof data.level === 'number' ? Math.max(profile.level, Math.round(data.level)) : Math.max(1, Math.round(profile.level));
-        const persistedStreak =
-          typeof data.streakDays === 'number' ? Math.max(profile.streakDays, Math.round(data.streakDays)) : Math.max(1, Math.round(profile.streakDays));
+          if (existingUserSnap.exists()) {
+            const data = existingUserSnap.data();
+            const persistedPassportId =
+              typeof data.passportId === 'string' && data.passportId.length >= 4
+                ? data.passportId
+                : profile.passportId || generatePassportId(uid);
+            const authoritativeXp =
+              typeof data.xp === 'number' && Number.isFinite(data.xp)
+                ? Math.min(1000000, Math.max(0, Math.round(data.xp)))
+                : 0;
+            const authoritativeLevel =
+              typeof data.level === 'number' && Number.isFinite(data.level)
+                ? Math.min(200, Math.max(1, Math.round(data.level)))
+                : calculateLevelFromXp(authoritativeXp);
+            const persistedStreak =
+              typeof data.streakDays === 'number'
+                ? Math.max(Math.round(profile.streakDays || 1), Math.round(data.streakDays))
+                : Math.max(1, Math.round(profile.streakDays || 1));
 
-        const normalizedMode: AdventureMode =
-          options?.preferIncomingSettings
-            ? mergedProfile.adventureMode
-            : data.adventureMode === 'Solo Adventure' ||
-                data.adventureMode === 'Team Adventure' ||
-                data.adventureMode === 'Expedition Challenge'
-              ? data.adventureMode
-              : mergedProfile.adventureMode;
-        const normalizedDifficulty: DifficultyLevel = options?.preferIncomingSettings
-          ? normalizeDifficulty(mergedProfile.difficulty)
-          : normalizeDifficulty(typeof data.difficulty === 'string' ? data.difficulty : mergedProfile.difficulty);
+            const normalizedMode: AdventureMode =
+              options?.preferIncomingSettings
+                ? mergedProfile.adventureMode
+                : data.adventureMode === 'Solo Adventure' ||
+                    data.adventureMode === 'Team Adventure' ||
+                    data.adventureMode === 'Expedition Challenge'
+                  ? data.adventureMode
+                  : mergedProfile.adventureMode;
+            const normalizedDifficulty: DifficultyLevel = options?.preferIncomingSettings
+              ? normalizeDifficulty(mergedProfile.difficulty)
+              : normalizeDifficulty(
+                  typeof data.difficulty === 'string' ? data.difficulty : mergedProfile.difficulty
+                );
 
-        const storedName = String(data.username || '').trim().slice(0, 48);
-        const safePersistedName =
-          options?.overwriteIdentity && mergedProfile.username.trim().length >= 2
-            ? mergedProfile.username.trim().slice(0, 48)
-            : storedName.length >= 2
-              ? storedName
-              : safeUsername;
-        const boundedXp = Math.min(1000000, Math.max(0, persistedXp));
-        const boundedLevel = Math.min(200, Math.max(1, persistedLevel));
-        const boundedStreak = Math.min(3650, Math.max(0, persistedStreak));
+            const storedName = String(data.username || '').trim().slice(0, 48);
+            const safePersistedName =
+              options?.overwriteIdentity && mergedProfile.username.trim().length >= 2
+                ? mergedProfile.username.trim().slice(0, 48)
+                : storedName.length >= 2
+                  ? storedName
+                  : safeUsername;
+            const boundedStreak = Math.min(3650, Math.max(0, persistedStreak));
 
-        const resolvedAvatar = options?.overwriteIdentity
-          ? sanitizeAvatarUrl(mergedProfile.avatarUrl) || sanitizeAvatarUrl(String(data.avatarUrl || ''))
-          : sanitizeAvatarUrl(String(data.avatarUrl || '')) || sanitizeAvatarUrl(mergedProfile.avatarUrl);
+            const resolvedAvatar = options?.overwriteIdentity
+              ? sanitizeAvatarUrl(mergedProfile.avatarUrl) ||
+                sanitizeAvatarUrl(String(data.avatarUrl || ''))
+              : sanitizeAvatarUrl(String(data.avatarUrl || '')) ||
+                sanitizeAvatarUrl(mergedProfile.avatarUrl);
 
-        mergedProfile = {
-          ...mergedProfile,
-          username: safePersistedName.length >= 2 ? safePersistedName : 'Cloudspire Explorer',
-          passportId: persistedPassportId,
-          xp: boundedXp,
-          level: boundedLevel,
-          streakDays: boundedStreak,
-          adventureMode: normalizedMode,
-          difficulty: normalizedDifficulty,
-          avatarUrl: resolvedAvatar,
-          teamId: mergedProfile.teamId || (typeof data.teamId === 'string' ? data.teamId : undefined),
-        };
+            const nextTeamId =
+              mergedProfile.teamId ||
+              (typeof data.teamId === 'string' ? data.teamId : undefined);
 
-        await updateDoc(publicRef, {
-          username: mergedProfile.username,
-          avatarUrl: sanitizeAvatarUrl(mergedProfile.avatarUrl),
-          xp: boundedXp,
-          level: boundedLevel,
-          streakDays: boundedStreak,
-          adventureMode: mergedProfile.adventureMode,
-          difficulty: normalizedDifficulty,
-          ...(mergedProfile.teamId ? { teamId: mergedProfile.teamId.slice(0, 128) } : {}),
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        await setDoc(publicRef, {
-          uid,
-          username: safeUsername,
-          avatarUrl: sanitizeAvatarUrl(mergedProfile.avatarUrl),
-          passportId: mergedProfile.passportId || generatePassportId(uid),
-          xp: Math.min(1000000, Math.max(0, Math.round(mergedProfile.xp))),
-          level: Math.min(200, Math.max(1, Math.round(mergedProfile.level))),
-          streakDays: Math.min(3650, Math.max(0, Math.round(mergedProfile.streakDays))),
-          adventureMode: mergedProfile.adventureMode,
-          difficulty: normalizeDifficulty(mergedProfile.difficulty),
-          ...(mergedProfile.teamId ? { teamId: mergedProfile.teamId.slice(0, 128) } : {}),
-          updatedAt: serverTimestamp(),
-        });
-      }
+            tx.update(publicRef, {
+              username: safePersistedName.length >= 2 ? safePersistedName : 'Cloudspire Explorer',
+              avatarUrl: sanitizeAvatarUrl(resolvedAvatar),
+              xp: authoritativeXp,
+              level: authoritativeLevel,
+              streakDays: boundedStreak,
+              adventureMode: normalizedMode,
+              difficulty: normalizedDifficulty,
+              ...(nextTeamId ? { teamId: nextTeamId.slice(0, 128) } : {}),
+              updatedAt: serverTimestamp(),
+            });
+
+            return {
+              username: safePersistedName.length >= 2 ? safePersistedName : 'Cloudspire Explorer',
+              passportId: persistedPassportId,
+              xp: authoritativeXp,
+              level: authoritativeLevel,
+              streakDays: boundedStreak,
+              adventureMode: normalizedMode,
+              difficulty: normalizedDifficulty,
+              avatarUrl: resolvedAvatar,
+              teamId: nextTeamId,
+            };
+          }
+
+          const welcomeDecision = evaluateWelcomeCreditsForProfile({
+            userExists: false,
+            welcomeTxExists: welcomeSnap.exists(),
+          });
+          const initialXp = welcomeDecision.initialXp;
+          const initialLevel = 1;
+          const boundedStreak = Math.min(3650, Math.max(1, Math.round(mergedProfile.streakDays || 1)));
+          const resolvedPassportId = mergedProfile.passportId || generatePassportId(uid);
+          const resolvedDifficulty = normalizeDifficulty(mergedProfile.difficulty);
+          const resolvedAvatar = sanitizeAvatarUrl(mergedProfile.avatarUrl);
+
+          tx.set(publicRef, {
+            uid,
+            username: safeUsername,
+            avatarUrl: resolvedAvatar,
+            passportId: resolvedPassportId,
+            xp: initialXp,
+            level: initialLevel,
+            streakDays: boundedStreak,
+            adventureMode: mergedProfile.adventureMode,
+            difficulty: resolvedDifficulty,
+            ...(mergedProfile.teamId ? { teamId: mergedProfile.teamId.slice(0, 128) } : {}),
+            ...(welcomeDecision.grantWelcomeCredits ? { lastCreditTxId: welcomeTxId } : {}),
+            updatedAt: serverTimestamp(),
+          });
+
+          if (welcomeDecision.grantWelcomeCredits) {
+            tx.set(welcomeRef, {
+              id: welcomeTxId,
+              uid,
+              type: 'welcome_bonus',
+              amount: WELCOME_CREDITS,
+              balanceAfter: WELCOME_CREDITS,
+              reason: 'New explorer welcome credits (one-time sign-up bonus)',
+              createdAt: serverTimestamp(),
+            });
+          }
+
+          return {
+            username: safeUsername,
+            passportId: resolvedPassportId,
+            xp: initialXp,
+            level: initialLevel,
+            streakDays: boundedStreak,
+            adventureMode: mergedProfile.adventureMode,
+            difficulty: resolvedDifficulty,
+            avatarUrl: resolvedAvatar,
+            teamId: mergedProfile.teamId,
+          };
+        })
+      );
+
+      mergedProfile = {
+        ...mergedProfile,
+        username: txResult.username,
+        passportId: txResult.passportId,
+        xp: txResult.xp,
+        level: txResult.level,
+        streakDays: txResult.streakDays,
+        adventureMode: txResult.adventureMode,
+        difficulty: txResult.difficulty,
+        avatarUrl: txResult.avatarUrl,
+        teamId: txResult.teamId,
+      };
     } catch (err) {
       handleFirestoreError(err, OperationType.WRITE, publicPath);
     }
@@ -551,6 +652,224 @@ export async function syncUserProfileToFirestore(
   return runSync;
 }
 
+export async function awardMysteryCreditsInFirestore(params: {
+  profile: PlayerProfile;
+  stamp: PassportStamp;
+}): Promise<{ alreadyAwarded: boolean; newXp: number; newLevel: number }> {
+  if (!auth.currentUser) {
+    return {
+      alreadyAwarded: false,
+      newXp: params.profile.xp,
+      newLevel: params.profile.level,
+    };
+  }
+  if (!isValidVerificationMethodForMysteryCredits(params.stamp.method)) {
+    throw new Error('Mystery credits require QR or photo verification at the location.');
+  }
+
+  const uid = auth.currentUser.uid;
+  const safeLocId = sanitizeLocationDocSegment(params.stamp.locationId).slice(0, 64) || 'checkpoint';
+  const progressId = `${uid}_${safeLocId}`;
+  const txId = buildMysteryRewardTxId(safeLocId);
+  const userRef = doc(db, 'users', uid);
+  const progressRef = doc(db, 'progress', progressId);
+  const txRef = doc(db, 'users', uid, 'creditTransactions', txId);
+  const progressPath = `progress/${progressId}`;
+  const rawStampCode = (params.stamp.stampCode || '').trim().slice(0, 64);
+  const safeStampCode = rawStampCode.length >= 2 ? rawStampCode : 'CLD-STAMP';
+  const safeAmount = Math.min(5000, Math.max(25, Math.round(params.stamp.xpAwarded)));
+
+  try {
+    const existingUser = await getDoc(userRef);
+    if (!existingUser.exists()) {
+      await syncUserProfileToFirestore(params.profile, { preferIncomingSettings: true });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `users/${uid}`);
+  }
+
+  try {
+    return await enqueueUserCreditTx(uid, () =>
+      runTransaction(db, async (tx) => {
+        const [userSnap, progressSnap, txSnap] = await Promise.all([
+          tx.get(userRef),
+          tx.get(progressRef),
+          tx.get(txRef),
+        ]);
+        const currentXp = Math.min(
+          1000000,
+          Math.max(0, Math.round(Number(userSnap.exists() ? userSnap.data()?.xp ?? 0 : 0)))
+        );
+        const currentLevel = calculateLevelFromXp(currentXp);
+
+        if (progressSnap.exists() || txSnap.exists()) {
+          return {
+            alreadyAwarded: true,
+            newXp: currentXp,
+            newLevel: currentLevel,
+          };
+        }
+
+        const nextXp = Math.min(1000000, currentXp + safeAmount);
+        const nextLevel = calculateLevelFromXp(nextXp);
+
+        tx.set(progressRef, {
+          id: progressId,
+          uid,
+          locationId: safeLocId,
+          xpAwarded: safeAmount,
+          stampCode: safeStampCode,
+          method: params.stamp.method,
+          unlockedAt: serverTimestamp(),
+        });
+
+        tx.set(txRef, {
+          id: txId,
+          uid,
+          type: 'mystery_reward',
+          amount: safeAmount,
+          balanceAfter: nextXp,
+          locationId: safeLocId,
+          method: params.stamp.method,
+          reason: `Verified ${params.stamp.locationName.slice(0, 80)} (${
+            params.stamp.method === 'qr' ? 'QR + 100m GPS' : 'Photo + 100m GPS'
+          })`.slice(0, 200),
+          createdAt: serverTimestamp(),
+        });
+
+        tx.update(userRef, {
+          xp: nextXp,
+          level: nextLevel,
+          lastCreditTxId: txId,
+          updatedAt: serverTimestamp(),
+        });
+
+        return {
+          alreadyAwarded: false,
+          newXp: nextXp,
+          newLevel: nextLevel,
+        };
+      })
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, progressPath);
+  }
+}
+
+export async function awardDailyBonusInFirestore(params: {
+  profile: PlayerProfile;
+  challengeId: 'daily-scanner' | 'daily-questbot';
+  amount: 40 | 100;
+}): Promise<{ alreadyAwarded: boolean; newXp: number; newLevel: number }> {
+  if (!auth.currentUser) {
+    return {
+      alreadyAwarded: false,
+      newXp: params.profile.xp,
+      newLevel: params.profile.level,
+    };
+  }
+  const uid = auth.currentUser.uid;
+  const dateKey = getIstDateKey();
+  const txId = buildDailyBonusTxId(dateKey, params.challengeId);
+  const userRef = doc(db, 'users', uid);
+  const txRef = doc(db, 'users', uid, 'creditTransactions', txId);
+  const dailyRef = doc(db, 'users', uid, 'daily', dateKey);
+  const path = `users/${uid}/creditTransactions/${txId}`;
+
+  try {
+    const existingUser = await getDoc(userRef);
+    if (!existingUser.exists()) {
+      await syncUserProfileToFirestore(params.profile, { preferIncomingSettings: true });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `users/${uid}`);
+  }
+
+  try {
+    return await enqueueUserCreditTx(uid, () =>
+      runTransaction(db, async (tx) => {
+        const [userSnap, txSnap, dailySnap] = await Promise.all([
+          tx.get(userRef),
+          tx.get(txRef),
+          tx.get(dailyRef),
+        ]);
+        const currentXp = Math.min(
+          1000000,
+          Math.max(0, Math.round(Number(userSnap.exists() ? userSnap.data()?.xp ?? 0 : 0)))
+        );
+        const currentLevel = calculateLevelFromXp(currentXp);
+
+        if (txSnap.exists()) {
+          return {
+            alreadyAwarded: true,
+            newXp: currentXp,
+            newLevel: currentLevel,
+          };
+        }
+
+        const nextXp = Math.min(1000000, currentXp + params.amount);
+        const nextLevel = calculateLevelFromXp(nextXp);
+        const existingDailyIds =
+          dailySnap.exists() && Array.isArray(dailySnap.data()?.completedIds)
+            ? (dailySnap.data()?.completedIds as unknown[])
+                .filter((id): id is string => typeof id === 'string')
+            : [];
+        const nextDailyIds = Array.from(new Set([...existingDailyIds, params.challengeId])).slice(0, 10);
+
+        tx.set(txRef, {
+          id: txId,
+          uid,
+          type: 'daily_bonus',
+          amount: params.amount,
+          balanceAfter: nextXp,
+          dailyId: params.challengeId,
+          dateKey,
+          reason:
+            params.challengeId === 'daily-scanner'
+              ? 'Daily 100m photo verification challenge bonus'
+              : 'Daily Cloudspire AI Guide challenge bonus',
+          createdAt: serverTimestamp(),
+        });
+
+        tx.set(dailyRef, {
+          uid,
+          dateKey,
+          completedIds: nextDailyIds,
+          updatedAt: serverTimestamp(),
+        });
+
+        tx.update(userRef, {
+          xp: nextXp,
+          level: nextLevel,
+          lastCreditTxId: txId,
+          updatedAt: serverTimestamp(),
+        });
+
+        return {
+          alreadyAwarded: false,
+          newXp: nextXp,
+          newLevel: nextLevel,
+        };
+      })
+    );
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchTodayDailyChallengesFromFirestore(uid: string): Promise<string[]> {
+  const dateKey = getIstDateKey();
+  const path = `users/${uid}/daily/${dateKey}`;
+  try {
+    const snap = await getDoc(doc(db, 'users', uid, 'daily', dateKey));
+    if (!snap.exists()) return [];
+    const ids = snap.data()?.completedIds;
+    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, path);
+  }
+}
+
 export async function syncStampAndLeaderboardToFirestore(
   profile: PlayerProfile,
   stamp: PassportStamp | null,
@@ -558,24 +877,13 @@ export async function syncStampAndLeaderboardToFirestore(
 ): Promise<void> {
   if (!auth.currentUser) return;
   const uid = auth.currentUser.uid;
+  let leaderboardXp = profile.xp;
+  let leaderboardLevel = profile.level;
+
   if (stamp) {
-    const safeLocId = stamp.locationId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'checkpoint';
-    const progressId = `${uid}_${safeLocId}`.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 128);
-    const progressPath = `progress/${progressId}`;
-    const rawStampCode = (stamp.stampCode || '').trim().slice(0, 64);
-    const safeStampCode = rawStampCode.length >= 2 ? rawStampCode : 'CLD-STAMP';
-    try {
-      await setDoc(doc(db, 'progress', progressId), {
-        id: progressId,
-        uid,
-        locationId: safeLocId,
-        xpAwarded: Math.min(5000, Math.max(0, Math.round(stamp.xpAwarded))),
-        stampCode: safeStampCode,
-        unlockedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, progressPath);
-    }
+    const txRes = await awardMysteryCreditsInFirestore({ profile, stamp });
+    leaderboardXp = txRes.newXp;
+    leaderboardLevel = txRes.newLevel;
   }
 
   const leaderboardPath = `leaderboard/${uid}`;
@@ -586,8 +894,8 @@ export async function syncStampAndLeaderboardToFirestore(
       uid,
       username: safeLeadName,
       avatarUrl: sanitizeAvatarUrl(profile.avatarUrl),
-      xp: Math.min(1000000, Math.max(0, Math.round(profile.xp))),
-      level: Math.min(200, Math.max(1, Math.round(profile.level))),
+      xp: Math.min(1000000, Math.max(0, Math.round(leaderboardXp))),
+      level: Math.min(200, Math.max(1, Math.round(leaderboardLevel))),
       stampsCount: Math.min(100, Math.max(0, Math.round(stampsCount))),
       updatedAt: serverTimestamp(),
     });
@@ -643,12 +951,137 @@ export async function fetchUserProgressFromFirestore(
         stampCode: String(data.stampCode || ''),
         unlockedAt: ts,
         xpAwarded: Number(data.xpAwarded || 0),
-        method: 'scanner+gps',
+        method: data.method === 'qr' ? 'qr' : 'scanner+gps',
         elevationMeters: loc?.elevationMeters ?? 2150,
       };
     });
   } catch (err) {
     handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function fetchUnlockedCluesFromFirestore(
+  uid: string
+): Promise<Record<string, number[]>> {
+  const path = `users/${uid}/unlockedClues`;
+  try {
+    const q = query(collection(db, 'users', uid, 'unlockedClues'), where('uid', '==', uid));
+    const snap = await getDocs(q);
+    const map: Record<string, number[]> = {};
+    snap.docs.forEach((d) => {
+      const data = d.data();
+      const locId = String(data.locationId || '');
+      const clueNum = Number(data.clueNumber);
+      if (!locId || (clueNum !== 1 && clueNum !== 2 && clueNum !== 3)) return;
+      const list = map[locId] || [];
+      if (!list.includes(clueNum)) {
+        list.push(clueNum);
+        list.sort((a, b) => a - b);
+        map[locId] = list;
+      }
+    });
+    return map;
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, path);
+  }
+}
+
+export async function purchaseClueWithCreditsInFirestore(params: {
+  profile: PlayerProfile;
+  locationId: string;
+  clueNumber: ClueNumber;
+}): Promise<{ alreadyUnlocked: boolean; newXp: number; newLevel: number }> {
+  if (!auth.currentUser) {
+    throw new Error('Sign in required to save unlocked clues in Firebase.');
+  }
+  const uid = auth.currentUser.uid;
+  const safeLocId = sanitizeLocationDocSegment(params.locationId).slice(0, 64) || 'checkpoint';
+  const clueDocId = buildClueDocId(safeLocId, params.clueNumber);
+  const txId = buildCluePurchaseTxId(safeLocId, params.clueNumber);
+  const userRef = doc(db, 'users', uid);
+  const clueRef = doc(db, 'users', uid, 'unlockedClues', clueDocId);
+  const txRef = doc(db, 'users', uid, 'creditTransactions', txId);
+  const path = `users/${uid}/unlockedClues/${clueDocId}`;
+
+  try {
+    const existingUser = await getDoc(userRef);
+    if (!existingUser.exists()) {
+      await syncUserProfileToFirestore(params.profile, { preferIncomingSettings: true });
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `users/${uid}`);
+  }
+
+  try {
+    return await enqueueUserCreditTx(uid, () =>
+      runTransaction(db, async (tx) => {
+        const [userSnap, clueSnap, txSnap] = await Promise.all([
+          tx.get(userRef),
+          tx.get(clueRef),
+          tx.get(txRef),
+        ]);
+        const currentXp = Math.max(
+          0,
+          Math.round(Number(userSnap.exists() ? userSnap.data()?.xp ?? 0 : 0))
+        );
+
+        if (clueSnap.exists() || txSnap.exists()) {
+          return {
+            alreadyUnlocked: true,
+            newXp: currentXp,
+            newLevel: calculateLevelFromXp(currentXp),
+          };
+        }
+
+        if (currentXp < CLUE_COST_CREDITS) {
+          throw new Error(
+            `Insufficient credits. Clue ${params.clueNumber} costs ${CLUE_COST_CREDITS} Credits (you have ${currentXp} Credits).`
+          );
+        }
+
+        const nextXp = currentXp - CLUE_COST_CREDITS;
+        const nextLevel = calculateLevelFromXp(nextXp);
+
+        tx.update(userRef, {
+          xp: nextXp,
+          level: nextLevel,
+          lastCreditTxId: txId,
+          updatedAt: serverTimestamp(),
+        });
+
+        tx.set(clueRef, {
+          id: clueDocId,
+          uid,
+          locationId: safeLocId,
+          clueNumber: params.clueNumber,
+          costCredits: CLUE_COST_CREDITS,
+          unlockedAt: serverTimestamp(),
+        });
+
+        tx.set(txRef, {
+          id: txId,
+          uid,
+          type: 'clue_purchase',
+          amount: -CLUE_COST_CREDITS,
+          balanceAfter: nextXp,
+          locationId: safeLocId,
+          clueNumber: params.clueNumber,
+          reason: `Unlocked Clue ${params.clueNumber} for ${safeLocId}`.slice(0, 200),
+          createdAt: serverTimestamp(),
+        });
+
+        return {
+          alreadyUnlocked: false,
+          newXp: nextXp,
+          newLevel: nextLevel,
+        };
+      })
+    );
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('Insufficient credits')) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.WRITE, path);
   }
 }
 

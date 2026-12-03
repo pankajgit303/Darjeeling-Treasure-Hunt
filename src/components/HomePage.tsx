@@ -14,6 +14,9 @@ import {
 } from 'lucide-react';
 import { motion } from 'motion/react';
 import { ACHIEVEMENT_BADGES, FESTIVAL_REWARDS } from '../data/darjeelingLocations';
+import { getLocalizedHistorySummary, getLocalizedRiddle } from '../i18n/locationTranslations';
+import { REWARD_TRANSLATIONS } from '../i18n/translations';
+import { useTranslation } from '../i18n/useTranslation';
 import { useQuestStore } from '../store/questStore';
 import { DifficultyLevel } from '../types/quest';
 import { computeCompletionPercent } from '../utils/questLogic';
@@ -21,6 +24,7 @@ import { LocationArtwork } from './LocationArtwork';
 import { ToyTrain3D } from './three/ToyTrain3D';
 
 export const HomePage: React.FC = () => {
+  const { language, t, tDiff } = useTranslation();
   const {
     locations,
     stamps,
@@ -103,17 +107,15 @@ export const HomePage: React.FC = () => {
             className="lg:col-span-7 min-w-0 space-y-4 sm:space-y-6 text-[#F5F1E8]"
           >
             <p className="text-xs sm:text-sm font-semibold tracking-[0.16em] sm:tracking-[0.18em] uppercase text-[#FFB800]">
-              CLOUDSPIRE – DARJEELING · 20 Heritage Mysteries
+              {t('home.eyebrow')}
             </p>
 
             <h1 className="font-display text-3xl sm:text-5xl lg:text-6xl font-bold leading-[1.08] tracking-tight">
-              Every Mountain Hides a Mystery.
+              {t('home.heroTitle')}
             </h1>
 
             <p className="text-base sm:text-lg text-[#F5F1E8]/85 max-w-2xl leading-relaxed">
-              Solve unique riddles in any order, reveal hidden Darjeeling destinations, reach within
-              100 metres with live GPS routing, verify by photo, and earn 6 Cloudspire Badges &amp;
-              your personalised Completion Certificate.
+              {t('home.heroDesc')}
             </p>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
@@ -122,7 +124,7 @@ export const HomePage: React.FC = () => {
                 onClick={handleStartAdventure}
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#FFB800] text-[#030712] font-bold text-sm sm:text-base hover:bg-[#e5a600] shadow-lg transition-colors"
               >
-                <span>Start Your Adventure</span>
+                <span>{t('home.startAdventure')}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
 
@@ -132,7 +134,7 @@ export const HomePage: React.FC = () => {
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl border border-[#F5F1E8]/35 bg-[#102E2A]/70 text-[#F5F1E8] font-semibold text-sm sm:text-base hover:bg-[#102E2A] transition-colors"
               >
                 <MapPin className="w-4 h-4 text-[#10B981]" />
-                <span>Explore 20 Mysteries</span>
+                <span>{t('home.exploreMysteries')}</span>
               </button>
             </div>
 
@@ -142,19 +144,21 @@ export const HomePage: React.FC = () => {
                 {
                   label:
                     customCount > 0
-                      ? `Mysteries · +${customCount} Custom`
-                      : 'Hidden Destinations',
-                  value: `${locations.length} Sites`,
+                      ? t('home.statCustomMysteries', { count: customCount })
+                      : t('home.statHiddenDest'),
+                  value: t('home.statSites', { count: locations.length }),
                   live: true,
                 },
                 {
-                  label: liveConditions ? `Live · ${liveConditions.conditionLabel}` : 'Summit Altitude',
+                  label: liveConditions
+                    ? t('home.statLiveWeather', { condition: liveConditions.conditionLabel })
+                    : t('home.statSummitAlt'),
                   value: liveConditions ? `${liveConditions.temperatureC}°C` : '2,590 m',
                   live: false,
                 },
-                { label: '100m GPS Geofence', value: '6 Badges', live: false },
+                { label: t('home.statGeofence'), value: t('home.statSixBadges'), live: false },
                 {
-                  label: 'Sunrise (IST)',
+                  label: t('home.statSunrise'),
                   value: liveConditions ? liveConditions.sunriseLocal : '05:55',
                   live: false,
                 },
@@ -181,7 +185,7 @@ export const HomePage: React.FC = () => {
               <div className="flex items-center justify-between text-xs text-[#F5F1E8]/85 pb-2 border-b border-white/10">
                 <span className="inline-flex items-center gap-1.5 font-semibold text-[#FFB800]">
                   <TrainFront className="w-4 h-4" />
-                  Live 3D Darjeeling Toy Train Diorama
+                  {t('home.dioramaTitle')}
                 </span>
                 <span className="font-mono-tabular text-[#10B981]">DHR 1881</span>
               </div>
@@ -189,7 +193,7 @@ export const HomePage: React.FC = () => {
                 <ToyTrain3D />
               </div>
               <p className="text-xs text-[#F5F1E8]/70 pt-2">
-                Narrow-gauge steam heritage meets Gemini AI riddles, 100m GPS trails, and logic challenges.
+                {t('home.dioramaCaption')}
               </p>
             </div>
           </div>
@@ -202,22 +206,26 @@ export const HomePage: React.FC = () => {
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1 min-w-0">
               <p className="text-xs font-semibold uppercase tracking-widest text-[#10B981]">
-                {player ? `Welcome back, ${player.username}` : 'CLOUDSPIRE Progress Tracker'}
+                {player ? t('home.welcomeBack', { name: player.username }) : t('home.progressTracker')}
               </p>
               <h2 className="font-display text-lg sm:text-2xl font-bold">
                 {player
-                  ? `${stamps.length} of ${locations.length} Mysteries Verified (${completionPct}%)`
-                  : 'Sign In to Track Verified Mysteries, Credits & 6 Cloudspire Badges'}
+                  ? t('home.verifiedProgress', {
+                      done: stamps.length,
+                      total: locations.length,
+                      pct: completionPct,
+                    })
+                  : t('home.signInProgress')}
               </h2>
             </div>
             <div className="flex flex-wrap items-center gap-2.5">
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFB800]/15 border border-[#FFB800]/35 text-xs font-mono-tabular font-bold text-[#b47b00] dark:text-[#FFB800]">
                 <Coins className="w-4 h-4 text-[#FFB800]" />
-                {player?.xp ?? 0} Credits
+                {t('home.creditsLabel', { count: player?.xp ?? 0 })}
               </span>
               <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#10B981]/15 border border-[#10B981]/35 text-xs font-mono-tabular font-bold text-[#10B981]">
                 <Award className="w-4 h-4" />
-                {earnedBadgesCount}/6 Badges
+                {t('home.badgesCount', { count: earnedBadgesCount })}
               </span>
             </div>
           </div>
@@ -236,10 +244,10 @@ export const HomePage: React.FC = () => {
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
             <p className="text-xs font-semibold uppercase tracking-widest text-[#10B981]">
-              Solve in Any Order · Names Hidden Until Decoded
+              {t('home.gridEyebrow')}
             </p>
             <h2 className="font-display text-2xl sm:text-3xl font-bold mt-1">
-              {locations.length} Hidden Darjeeling Mysteries
+              {t('home.gridTitle', { count: locations.length })}
             </h2>
           </div>
 
@@ -256,7 +264,7 @@ export const HomePage: React.FC = () => {
                       : 'text-[#030712]/70 dark:text-[#F5F1E8]/70 hover:text-[#030712] dark:hover:text-[#F5F1E8]'
                   }`}
                 >
-                  {level}
+                  {level === 'All' ? t('difficulty.all') : tDiff(level)}
                 </button>
               ))}
             </div>
@@ -265,7 +273,7 @@ export const HomePage: React.FC = () => {
               onClick={handleExploreMap}
               className="text-xs sm:text-sm font-semibold text-[#102E2A] dark:text-[#FFB800] hover:underline inline-flex items-center gap-1 ml-1"
             >
-              Open Mysteries Workspace <ArrowRight className="w-4 h-4" />
+              {t('home.openWorkspace')} <ArrowRight className="w-4 h-4" />
             </button>
           </div>
         </div>
@@ -289,29 +297,31 @@ export const HomePage: React.FC = () => {
                   <div className="p-4 space-y-2">
                     <div className="flex items-center justify-between text-xs font-mono-tabular text-[#102E2A]/70 dark:text-[#F5F1E8]/70">
                       <span>
-                        #{loc.order} · {loc.difficulty}
+                        #{loc.order} · {tDiff(loc.difficulty)}
                       </span>
-                      <span className="text-[#FFB800] font-semibold">+{loc.baseXp} Credits</span>
+                      <span className="text-[#FFB800] font-semibold">+{loc.baseXp} {t('common.creditsUnit')}</span>
                     </div>
                     <h3 className="font-display text-base font-bold text-[#030712] dark:text-[#F5F1E8]">
-                      {isUnlocked ? loc.name : `Mystery #${loc.order}`}
+                      {isUnlocked ? loc.name : t('home.mysteryCardTitle', { order: loc.order })}
                     </h3>
                     <p className="text-xs text-[#030712]/70 dark:text-[#F5F1E8]/70 leading-relaxed line-clamp-3">
-                      {isUnlocked ? loc.historySummary : `“${loc.defaultRiddles[activeDiff]}”`}
+                      {isUnlocked
+                        ? getLocalizedHistorySummary(loc, language)
+                        : `“${getLocalizedRiddle(loc, activeDiff, language)}”`}
                     </p>
                   </div>
                 </div>
 
                 <div className="px-4 pb-4 pt-2 flex items-center justify-between border-t border-[#102E2A]/10 dark:border-white/10 text-xs">
                   <span className="font-mono-tabular text-[#030712]/65 dark:text-[#F5F1E8]/65">
-                    {isUnlocked ? `${loc.elevationMeters} m · Verified` : 'Location Hidden'}
+                    {isUnlocked ? t('home.verifiedElevation', { elev: loc.elevationMeters }) : t('home.locationHidden')}
                   </span>
                   <button
                     type="button"
                     onClick={() => handleExploreLocation(loc.id)}
                     className="font-semibold text-[#10B981] hover:underline inline-flex items-center gap-1"
                   >
-                    {isUnlocked ? 'View Stamp' : 'Solve Mystery'} <ArrowRight className="w-3.5 h-3.5" />
+                    {isUnlocked ? t('home.viewStamp') : t('home.solveMystery')} <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </article>
@@ -325,30 +335,30 @@ export const HomePage: React.FC = () => {
         <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-white dark:bg-[#0B1416] p-4 sm:p-8 space-y-5 min-w-0">
           <div className="flex items-center gap-2 text-[#FFB800] text-xs font-semibold uppercase tracking-wider">
             <Compass className="w-4 h-4" />
-            <span>How to Play</span>
+            <span>{t('home.howToPlay')}</span>
           </div>
-          <h2 className="font-display text-xl sm:text-2xl font-bold">Four Steps to Cloudspire Champion</h2>
+          <h2 className="font-display text-xl sm:text-2xl font-bold">{t('home.fourStepsTitle')}</h2>
           <ol className="space-y-4 text-sm">
             {[
               {
                 step: '01',
-                title: 'Choose Any Mystery & Difficulty',
-                desc: 'Pick any of the 20 mysteries in any order across Easy, Hard, or Extreme tiers, solo or with a team.',
+                title: t('home.step1Title'),
+                desc: t('home.step1Desc'),
               },
               {
                 step: '02',
-                title: 'Decode the Clues First',
-                desc: 'Destination names and maps remain secret until you solve the mystery answer accurately.',
+                title: t('home.step2Title'),
+                desc: t('home.step2Desc'),
               },
               {
                 step: '03',
-                title: 'Follow GPS Route Within 100 Metres',
-                desc: 'Navigate via Walking, Bike, or Car mode. Once within 100m, camera and gallery verification unlock.',
+                title: t('home.step3Title'),
+                desc: t('home.step3Desc'),
               },
               {
                 step: '04',
-                title: 'Verify Photo, Earn Credits & Collect 6 Badges',
-                desc: 'Claim verified credits once per site, unlock 6 milestone badges, and earn your 20/20 Completion Certificate.',
+                title: t('home.step4Title'),
+                desc: t('home.step4Desc'),
               },
             ].map((item) => (
               <li key={item.step} className="flex gap-3.5">
@@ -371,24 +381,24 @@ export const HomePage: React.FC = () => {
           <div className="rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-[#102E2A] text-[#F5F1E8] p-4 sm:p-8 space-y-4">
             <div className="flex items-center gap-2 text-[#FFB800] text-xs font-semibold uppercase tracking-wider">
               <Sparkles className="w-4 h-4" />
-              <span>Gemini AI Architecture</span>
+              <span>{t('home.geminiEyebrow')}</span>
             </div>
-            <h2 className="font-display text-xl sm:text-2xl font-bold">Real AI Clues, GPS &amp; Photo Verification</h2>
+            <h2 className="font-display text-xl sm:text-2xl font-bold">{t('home.geminiTitle')}</h2>
             <div className="grid sm:grid-cols-3 gap-3 pt-2 text-xs">
               <div className="p-3.5 rounded-xl bg-white/8 border border-white/10 space-y-1.5">
                 <Mountain className="w-4 h-4 text-[#FFB800]" />
-                <p className="font-semibold">Dynamic Riddle Engine</p>
-                <p className="text-[#F5F1E8]/75">20 non-spoiling clues across Easy, Hard, Extreme.</p>
+                <p className="font-semibold">{t('home.card1Title')}</p>
+                <p className="text-[#F5F1E8]/75">{t('home.card1Desc')}</p>
               </div>
               <div className="p-3.5 rounded-xl bg-white/8 border border-white/10 space-y-1.5">
                 <Camera className="w-4 h-4 text-[#10B981]" />
-                <p className="font-semibold">100m Photo Scanner</p>
-                <p className="text-[#F5F1E8]/75">Camera &amp; gallery photo check fused with GPS.</p>
+                <p className="font-semibold">{t('home.card2Title')}</p>
+                <p className="text-[#F5F1E8]/75">{t('home.card2Desc')}</p>
               </div>
               <div className="p-3.5 rounded-xl bg-white/8 border border-white/10 space-y-1.5">
                 <Bot className="w-4 h-4 text-[#8B5CF6]" />
-                <p className="font-semibold">Cloudspire AI Bot</p>
-                <p className="text-[#F5F1E8]/75">Centered 4-language assistant for clues &amp; history.</p>
+                <p className="font-semibold">{t('home.card3Title')}</p>
+                <p className="text-[#F5F1E8]/75">{t('home.card3Desc')}</p>
               </div>
             </div>
           </div>
@@ -398,30 +408,39 @@ export const HomePage: React.FC = () => {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h3 className="font-display text-lg font-bold flex items-center gap-2">
                 <Trophy className="w-5 h-5 text-[#FFB800] shrink-0" />
-                6 Cloudspire Milestone Rewards
+                {t('home.rewardsTitle')}
               </h3>
               <button
                 type="button"
                 onClick={() => setActiveView('passport')}
                 className="text-xs font-semibold text-[#10B981] hover:underline shrink-0"
               >
-                View 6 Badges
+                {t('home.viewSixBadges')}
               </button>
             </div>
             <div className="grid sm:grid-cols-2 gap-3">
-              {FESTIVAL_REWARDS.map((rw) => (
-                <div
-                  key={rw.id}
-                  className="p-3.5 rounded-xl border border-[#102E2A]/10 dark:border-white/10 bg-[#F5F1E8]/60 dark:bg-[#030712] text-xs space-y-1"
-                >
-                  <div className="flex items-center justify-between font-semibold">
-                    <span className="text-[#FFB800]">{rw.tier}</span>
-                    <span className="font-mono-tabular">{rw.requiredStamps} Mysteries</span>
+              {FESTIVAL_REWARDS.map((rw) => {
+                const localizedReward = REWARD_TRANSLATIONS[language]?.[rw.id];
+                return (
+                  <div
+                    key={rw.id}
+                    className="p-3.5 rounded-xl border border-[#102E2A]/10 dark:border-white/10 bg-[#F5F1E8]/60 dark:bg-[#030712] text-xs space-y-1"
+                  >
+                    <div className="flex items-center justify-between font-semibold">
+                      <span className="text-[#FFB800]">{localizedReward?.tier || rw.tier}</span>
+                      <span className="font-mono-tabular">
+                        {t('home.requiredMysteries', { count: rw.requiredStamps })}
+                      </span>
+                    </div>
+                    <p className="font-semibold text-[#030712] dark:text-[#F5F1E8]">
+                      {localizedReward?.title || rw.title}
+                    </p>
+                    <p className="text-[#030712]/70 dark:text-[#F5F1E8]/70">
+                      {localizedReward?.description || rw.description}
+                    </p>
                   </div>
-                  <p className="font-semibold text-[#030712] dark:text-[#F5F1E8]">{rw.title}</p>
-                  <p className="text-[#030712]/70 dark:text-[#F5F1E8]/70">{rw.description}</p>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -431,7 +450,7 @@ export const HomePage: React.FC = () => {
       <footer className="max-w-7xl mx-auto px-4 sm:px-6 pt-8 border-t border-[#102E2A]/15 dark:border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#030712]/70 dark:text-[#F5F1E8]/70">
         <div className="flex items-center gap-2">
           <Award className="w-4 h-4 text-[#FFB800]" />
-          <span>CLOUDSPIRE – DARJEELING — Discover. Decode. Explore.</span>
+          <span>{t('home.footerTagline')}</span>
         </div>
         <div className="flex items-center gap-4">
           <button
@@ -439,21 +458,21 @@ export const HomePage: React.FC = () => {
             onClick={() => setActiveView('quest')}
             className="hover:underline"
           >
-            Mysteries
+            {t('common.mysteries')}
           </button>
           <button
             type="button"
             onClick={() => setActiveView('leaderboard')}
             className="hover:underline"
           >
-            Top 10 Ranks
+            {t('home.footerRanks')}
           </button>
           <button
             type="button"
             onClick={() => setAuthModalOpen(true)}
             className="hover:underline"
           >
-            Organizer / Explorer Sign In
+            {t('home.footerSignIn')}
           </button>
         </div>
       </footer>

@@ -167,6 +167,7 @@ export function parseGeminiApiError(err: unknown): ParsedGeminiError {
 
 export interface RetryOptions {
   maxPrimaryAttempts?: number;
+  maxFallbackAttempts?: number;
   baseDelayMs?: number;
   fallbackModel?: string | null;
   sleep?: (ms: number) => Promise<void>;
@@ -181,6 +182,7 @@ export async function generateContentWithRetry(
 ): Promise<GenerateContentResponse> {
   const {
     maxPrimaryAttempts = 3,
+    maxFallbackAttempts = 2,
     baseDelayMs = 450,
     fallbackModel = FALLBACK_GEMINI_MODEL,
     sleep = defaultSleep,
@@ -213,13 +215,21 @@ export async function generateContentWithRetry(
     fallbackModel !== params.model &&
     (parsedAfterPrimary.retryable || parsedAfterPrimary.code === 'MODEL_NOT_FOUND')
   ) {
-    try {
-      return await ai.models.generateContent({
-        ...params,
-        model: fallbackModel,
-      });
-    } catch (fallbackErr) {
-      lastError = fallbackErr;
+    for (let attempt = 0; attempt < maxFallbackAttempts; attempt++) {
+      try {
+        return await ai.models.generateContent({
+          ...params,
+          model: fallbackModel,
+        });
+      } catch (fallbackErr) {
+        lastError = fallbackErr;
+        const parsedFallback = parseGeminiApiError(fallbackErr);
+        if (!parsedFallback.retryable || attempt >= maxFallbackAttempts - 1) {
+          break;
+        }
+        const jitter = Math.floor(Math.random() * 120);
+        await sleep(baseDelayMs * Math.pow(2, attempt) + jitter);
+      }
     }
   }
 

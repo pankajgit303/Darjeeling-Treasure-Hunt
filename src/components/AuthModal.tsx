@@ -8,8 +8,11 @@ import {
   User,
   X,
 } from 'lucide-react';
+import { useTranslation } from '../i18n/useTranslation';
 import {
   buildProfileFromFirebaseUser,
+  fetchTodayDailyChallengesFromFirestore,
+  fetchUnlockedCluesFromFirestore,
   fetchUserProgressFromFirestore,
   formatFirebaseAuthError,
   registerWithEmailCredentials,
@@ -34,11 +37,15 @@ export const AuthModal: React.FC = () => {
     setAuthenticatedPlayer,
     startGuestSession,
     setStamps,
+    setUnlockedClues,
+    setCompletedDailyChallengeIds,
     locations,
+    preferredLanguage,
     setActiveView,
     postAuthView,
     setPostAuthView,
   } = useQuestStore();
+  const { t, tDiff, tMode } = useTranslation();
 
   const [mode, setMode] = useState<AdventureMode>('Expedition Challenge');
   const [difficulty, setDifficulty] = useState<DifficultyLevel>('Hard');
@@ -73,6 +80,7 @@ export const AuthModal: React.FC = () => {
     const isAdmin = await resolveAdminStatus(user);
     let profile = {
       ...buildProfileFromFirebaseUser(user, mode, difficulty),
+      language: preferredLanguage || 'en',
       isAdmin,
     };
     if (avatarFile && authTab === 'register') {
@@ -103,8 +111,14 @@ export const AuthModal: React.FC = () => {
       void seedDefaultLocationsIfEmptyInFirestore(locations).catch(() => {});
     }
     try {
-      const savedStamps = await fetchUserProgressFromFirestore(user.uid, locations);
+      const [savedStamps, unlockedClues, completedDailyIds] = await Promise.all([
+        fetchUserProgressFromFirestore(user.uid, locations),
+        fetchUnlockedCluesFromFirestore(user.uid).catch(() => ({})),
+        fetchTodayDailyChallengesFromFirestore(user.uid).catch(() => []),
+      ]);
       setStamps(savedStamps);
+      setUnlockedClues(unlockedClues);
+      setCompletedDailyChallengeIds(completedDailyIds);
     } catch {
       // Keep hydrated stamps on transient network error
     }
@@ -212,12 +226,10 @@ export const AuthModal: React.FC = () => {
             <Compass className="w-5 h-5 text-[#FFB800] shrink-0 mt-0.5" />
             <div className="min-w-0">
               <h2 id="auth-modal-heading" className="text-base sm:text-lg font-bold">
-                {postAuthView === 'admin' ? 'Admin Dashboard Sign In' : 'Sign In to CLOUDSPIRE – DARJEELING'}
+                {postAuthView === 'admin' ? t('auth.adminTitle') : t('auth.title')}
               </h2>
               <p className="text-xs text-[#030712]/65 dark:text-[#F5F1E8]/65">
-                {postAuthView === 'admin'
-                  ? 'Authorized administrators only: sign in with Google or Email & Password'
-                  : 'Verified account required for real-world GPS trails, passport stamps & rankings'}
+                {postAuthView === 'admin' ? t('auth.adminSubtitle') : t('auth.subtitle')}
               </p>
             </div>
           </div>
@@ -227,7 +239,7 @@ export const AuthModal: React.FC = () => {
               setPostAuthView(null);
               setAuthModalOpen(false);
             }}
-            aria-label="Close sign in dialog"
+            aria-label={t('common.close')}
             className="p-1.5 rounded-lg hover:bg-black/10 dark:hover:bg-white/10 shrink-0"
           >
             <X className="w-5 h-5" />
@@ -239,7 +251,7 @@ export const AuthModal: React.FC = () => {
           <div className="mt-4 space-y-3">
             <div>
               <p className="text-xs font-semibold text-[#102E2A] dark:text-[#FFB800] mb-1.5">
-                Choose Adventure Mode
+                {t('auth.chooseMode')}
               </p>
               <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                 {(['Solo Adventure', 'Team Adventure', 'Expedition Challenge'] as AdventureMode[]).map(
@@ -254,7 +266,7 @@ export const AuthModal: React.FC = () => {
                           : 'border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5'
                       }`}
                     >
-                      {item}
+                      {tMode(item)}
                     </button>
                   )
                 )}
@@ -263,14 +275,14 @@ export const AuthModal: React.FC = () => {
 
             <div>
               <p className="text-xs font-semibold text-[#102E2A] dark:text-[#FFB800] mb-1.5">
-                Difficulty &amp; Credits Multiplier
+                {t('auth.difficultyMult')}
               </p>
               <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                 {(
                   [
-                    { id: 'Easy', mult: '1.0x Credits' },
-                    { id: 'Hard', mult: '1.5x Credits' },
-                    { id: 'Extreme', mult: '2.25x Credits' },
+                    { id: 'Easy', mult: '1.0x' },
+                    { id: 'Hard', mult: '1.5x' },
+                    { id: 'Extreme', mult: '2.25x' },
                   ] as { id: DifficultyLevel; mult: string }[]
                 ).map((item) => (
                   <button
@@ -283,9 +295,11 @@ export const AuthModal: React.FC = () => {
                         : 'border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5'
                     }`}
                   >
-                    <span>{item.id}</span>
+                    <span>{tDiff(item.id)}</span>
                     <span className="hidden sm:inline"> · </span>
-                    <span className="opacity-85 sm:opacity-100">{item.mult}</span>
+                    <span className="opacity-85 sm:opacity-100">
+                      {item.mult} {t('common.creditsUnit')}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -307,7 +321,7 @@ export const AuthModal: React.FC = () => {
                 d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.5 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.6H12z"
               />
             </svg>
-            <span>{loading ? 'Connecting to Google...' : 'Continue with Google'}</span>
+            <span>{loading ? t('auth.connectingGoogle') : t('auth.googleBtn')}</span>
           </button>
 
           {postAuthView !== 'admin' && (
@@ -318,13 +332,13 @@ export const AuthModal: React.FC = () => {
               className="w-full py-2.5 px-4 rounded-xl border border-[#FFB800]/50 bg-[#FFB800]/12 text-[#102E2A] dark:text-[#FFB800] text-sm font-semibold flex items-center justify-center gap-2 hover:bg-[#FFB800]/20 transition-colors disabled:opacity-60"
             >
               <User className="w-4 h-4 shrink-0" />
-              <span>Continue as Guest (No Sign-In Required)</span>
+              <span>{t('auth.guestBtn')}</span>
             </button>
           )}
 
           <div className="relative flex items-center justify-center text-[11px] uppercase tracking-wider text-[#030712]/50 dark:text-[#F5F1E8]/50">
             <span className="h-px flex-1 bg-[#102E2A]/15 dark:bg-white/10" />
-            <span className="px-3">or email & password</span>
+            <span className="px-3">{t('auth.orEmail')}</span>
             <span className="h-px flex-1 bg-[#102E2A]/15 dark:bg-white/10" />
           </div>
 
@@ -342,7 +356,7 @@ export const AuthModal: React.FC = () => {
                   : 'opacity-70 hover:opacity-100'
               }`}
             >
-              Email Sign In
+              {t('auth.emailSignIn')}
             </button>
             <button
               type="button"
@@ -357,7 +371,7 @@ export const AuthModal: React.FC = () => {
                   : 'opacity-70 hover:opacity-100'
               }`}
             >
-              Create Account
+              {t('auth.createAccount')}
             </button>
           </div>
 
@@ -365,7 +379,7 @@ export const AuthModal: React.FC = () => {
             {authTab === 'register' && (
               <div>
                 <label htmlFor="auth-username" className="block text-xs font-medium mb-1">
-                  Explorer Name
+                  {t('auth.explorerName')}
                 </label>
                 <input
                   id="auth-username"
@@ -381,7 +395,7 @@ export const AuthModal: React.FC = () => {
 
             <div>
               <label htmlFor="auth-email" className="block text-xs font-medium mb-1">
-                Email Address
+                {t('auth.email')}
               </label>
               <input
                 id="auth-email"
@@ -399,7 +413,7 @@ export const AuthModal: React.FC = () => {
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label htmlFor="auth-password" className="block text-xs font-medium">
-                    Password
+                    {t('auth.password')}
                   </label>
                   {authTab === 'signin' && (
                     <button
@@ -411,7 +425,7 @@ export const AuthModal: React.FC = () => {
                       }}
                       className="text-[11px] font-semibold text-[#FFB800] hover:underline"
                     >
-                      Forgot password?
+                      {t('auth.forgotPassword')}
                     </button>
                   )}
                 </div>
@@ -422,7 +436,7 @@ export const AuthModal: React.FC = () => {
                   autoComplete={authTab === 'register' ? 'new-password' : 'current-password'}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Minimum 6 characters"
+                  placeholder={t('auth.passwordPlaceholder')}
                   className="w-full px-3.5 py-2.5 rounded-lg border border-[#102E2A]/20 dark:border-white/15 bg-white dark:bg-[#030712] text-sm focus:outline-none focus:ring-2 focus:ring-[#FFB800]"
                 />
               </div>
@@ -431,7 +445,7 @@ export const AuthModal: React.FC = () => {
             {authTab === 'register' && (
               <label className="flex items-center gap-2 text-xs text-[#030712]/75 dark:text-[#F5F1E8]/75 cursor-pointer pt-1">
                 <Upload className="w-3.5 h-3.5 text-[#FFB800]" />
-                <span>{avatarFile ? avatarFile.name : 'Optional profile photo upload'}</span>
+                <span>{avatarFile ? avatarFile.name : t('auth.optionalPhoto')}</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -448,12 +462,12 @@ export const AuthModal: React.FC = () => {
             >
               {authTab === 'reset' ? <KeyRound className="w-4 h-4" /> : <Mail className="w-4 h-4" />}
               {loading
-                ? 'Authenticating...'
+                ? t('auth.authenticating')
                 : authTab === 'register'
-                  ? 'Create Explorer Account'
+                  ? t('auth.createExplorerAccount')
                   : authTab === 'reset'
-                    ? 'Send Password Reset Email'
-                    : 'Sign In with Email'}
+                    ? t('auth.sendReset')
+                    : t('auth.signInWithEmail')}
             </button>
 
             {authTab === 'reset' && (
@@ -466,7 +480,7 @@ export const AuthModal: React.FC = () => {
                 }}
                 className="w-full text-center text-xs font-semibold text-[#FFB800] hover:underline"
               >
-                Back to Email Sign In
+                {t('auth.backToSignIn')}
               </button>
             )}
           </form>
@@ -495,7 +509,7 @@ export const AuthModal: React.FC = () => {
                 }}
                 className="text-xs font-semibold text-[#102E2A] dark:text-[#F5F1E8]/75 hover:underline"
               >
-                Back to Explorer Sign In
+                {t('auth.backToExplorer')}
               </button>
             ) : (
               <button
@@ -507,7 +521,7 @@ export const AuthModal: React.FC = () => {
                 }}
                 className="text-xs font-semibold text-[#8B5CF6] hover:underline"
               >
-                Admin Dashboard Sign In
+                {t('auth.adminSignInLink')}
               </button>
             )}
           </div>

@@ -15,6 +15,7 @@
         "adventureMode": { "type": "string", "enum": ["Solo Adventure", "Team Adventure", "Expedition Challenge", "Festival Challenge"] },
         "difficulty": { "type": "string", "enum": ["Easy", "Hard", "Extreme"] },
         "teamId": { "type": "string", "maxLength": 128 },
+        "lastCreditTxId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "username", "passportId", "xp", "level", "adventureMode", "difficulty", "updatedAt"]
@@ -42,6 +43,40 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "dateKey", "completedIds", "updatedAt"]
+    },
+    "UserUnlockedClue": {
+      "title": "UserUnlockedClue",
+      "description": "Immutable 10-credit clue purchase receipt for a signed-in explorer.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "locationId": { "type": "string", "minLength": 1, "maxLength": 120, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clueNumber": { "type": "integer" },
+        "costCredits": { "type": "integer" },
+        "unlockedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "locationId", "clueNumber", "costCredits", "unlockedAt"]
+    },
+    "UserCreditTransaction": {
+      "title": "UserCreditTransaction",
+      "description": "Immutable atomic credit ledger transaction for welcome bonus, verified mystery rewards, clue purchases, and daily bonuses.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["welcome_bonus", "mystery_reward", "clue_purchase", "daily_bonus"] },
+        "amount": { "type": "integer" },
+        "balanceAfter": { "type": "integer" },
+        "locationId": { "type": "string", "minLength": 1, "maxLength": 110, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "method": { "type": "string", "enum": ["qr", "scanner+gps"] },
+        "clueNumber": { "type": "integer" },
+        "dailyId": { "type": "string", "enum": ["daily-scanner", "daily-questbot"] },
+        "dateKey": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^20[0-9]{2}-[0-9]{2}-[0-9]{2}$" },
+        "reason": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "uid", "type", "amount", "balanceAfter", "reason", "createdAt"]
     },
     "LocationItem": {
       "title": "LocationItem",
@@ -123,6 +158,7 @@
         "locationId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "xpAwarded": { "type": "integer" },
         "stampCode": { "type": "string", "maxLength": 64 },
+        "method": { "type": "string", "enum": ["qr", "scanner+gps"] },
         "unlockedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "uid", "locationId", "xpAwarded", "stampCode", "unlockedAt"]
@@ -207,6 +243,14 @@
     "/users/{userId}/daily/{dateKey}": {
       "schema": { "$ref": "#/entities/UserDailyChallenges" },
       "description": "Owner-only live daily challenge completions keyed by IST date"
+    },
+    "/users/{userId}/unlockedClues/{clueDocId}": {
+      "schema": { "$ref": "#/entities/UserUnlockedClue" },
+      "description": "Owner-only unlocked 10-credit clue receipts keyed by location and clue number"
+    },
+    "/users/{userId}/creditTransactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/UserCreditTransaction" },
+      "description": "Owner-only immutable credit ledger transactions"
     },
     "/locations/{locationId}": {
       "schema": { "$ref": "#/entities/LocationItem" },

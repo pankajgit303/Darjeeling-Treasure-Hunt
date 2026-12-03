@@ -7,9 +7,14 @@ import {
   LEGACY_DEFAULT_COORDS_BY_ID,
 } from '../data/darjeelingLocations';
 import {
+  auth,
+  awardDailyBonusInFirestore,
+  awardMysteryCreditsInFirestore,
   clearCustomLocationsInFirestore,
   deleteEventFromFirestore,
   deleteLocationFromFirestore,
+  formatFirebaseAuthError,
+  purchaseClueWithCreditsInFirestore,
   resetLocationsInFirestore,
   syncEventToFirestore,
   syncLocationToFirestore,
@@ -36,6 +41,10 @@ import {
   TeamInfo,
   ThemeMode,
 } from '../types/quest';
+import { getLocalizedRiddle } from '../i18n/locationTranslations';
+import { normalizeLanguage } from '../i18n/translations';
+import { ClueNumber, validateCluePurchase } from '../utils/clueCredits';
+import { isValidVerificationMethodForMysteryCredits } from '../utils/creditSystem';
 import { calculateLevelFromXp, generatePassportId, normalizeDifficulty } from '../utils/questLogic';
 
 export interface TreasureUnlockPayload {
@@ -68,6 +77,7 @@ interface QuestStoreState {
   activeRiddle: ActiveRiddleState | null;
   solvedRiddleIds: string[];
   solvedLogicIds: string[];
+  unlockedClues: Record<string, number[]>;
   stamps: PassportStamp[];
   dailyChallenges: DailyChallenge[];
   leaderboard: LeaderboardEntry[];
@@ -103,6 +113,11 @@ interface QuestStoreState {
     difficulty?: DifficultyLevel;
   }) => PlayerProfile;
   setStamps: (stamps: PassportStamp[]) => void;
+  setUnlockedClues: (unlockedClues: Record<string, number[]>) => void;
+  purchaseClueWithCredits: (
+    locationId: string,
+    clueNumber: ClueNumber
+  ) => Promise<{ ok: boolean; error?: string }>;
   setLeaderboard: (leaderboard: LeaderboardEntry[]) => void;
   setSuspiciousLogs: (logs: SuspiciousSubmissionLog[]) => void;
   setTeam: (team: TeamInfo | null) => void;
@@ -123,6 +138,7 @@ interface QuestStoreState {
   completeLogicChallenge: (challengeId: string, xpReward: number) => boolean;
   dismissTreasureModal: () => void;
   completeDailyChallenge: (targetType: DailyChallenge['targetType']) => void;
+  setCompletedDailyChallengeIds: (completedIds: string[]) => void;
   saveOfflineClues: () => void;
 
   setLocationsFromLiveSync: (locations: DestinationLocation[]) => void;
@@ -146,10 +162,10 @@ function buildDefaultRiddle(
     locationId: loc.id,
     difficulty: safeDiff,
     language,
-    prompt: loc.defaultRiddles[safeDiff] || loc.defaultRiddles.Hard || loc.defaultRiddles.Easy,
+    prompt: getLocalizedRiddle(loc, safeDiff, language),
     hintsRevealed: [],
     isAiGenerated: false,
-    riddleId: `curated-${loc.id}-${safeDiff}`,
+    riddleId: `curated-${loc.id}-${safeDiff}-${language}`,
   };
 }
 
@@ -186,6 +202,8 @@ function normalizeLocationsList(locs: DestinationLocation[]): DestinationLocatio
   });
 }
 
+let pendingCreditSyncCount = 0;
+
 function postLeaderboardEntry(entry: LeaderboardEntry) {
   void fetch('/api/leaderboard', {
     method: 'POST',
@@ -218,6 +236,7 @@ export const useQuestStore = create<QuestStoreState>()(
       activeRiddle: buildDefaultRiddle(DARJEELING_LOCATIONS[0], 'Hard', 'en'),
       solvedRiddleIds: [],
       solvedLogicIds: [],
+      unlockedClues: {},
       stamps: [],
       dailyChallenges: INITIAL_DAILY_CHALLENGES,
       leaderboard: [],
@@ -368,6 +387,7 @@ export const useQuestStore = create<QuestStoreState>()(
                 stamps: [],
                 solvedRiddleIds: [],
                 solvedLogicIds: [],
+                unlockedClues: {},
                 dailyChallenges: INITIAL_DAILY_CHALLENGES,
                 team: null,
                 lastTreasureUnlock: null,
@@ -412,6 +432,72 @@ export const useQuestStore = create<QuestStoreState>()(
       },
 
       setStamps: (stamps) => set({ stamps }),
+      setUnlockedClues: (unlockedClues) => set({ unlockedClues }),
+      purchaseClueWithCredits: async (locationId, clueNumber) => {
+        const state = get();
+        if (!state.player) {
+          set({ authModalOpen: true });
+          return { ok: false, error: 'Please sign in first to unlock clues.' };
+        }
+
+        const validation = validateCluePurchase({
+          currentXp: state.player.xp,
+          unlockedClues: state.unlockedClues,
+          locationId,
+          clueNumber,
+        });
+        if (!validation.ok) {
+          return { ok: false, error: validation.error };
+        }
+
+        const existingForLoc = Array.isArray(state.unlockedClues[locationId])
+          ? state.unlockedClues[locationId]
+          : [];
+        const nextForLoc = Array.from(new Set([...existingForLoc, clueNumber])).sort((a, b) => a - b);
+
+        if (!state.player.isGuest && auth.currentUser) {
+          try {
+            const txResult = await purchaseClueWithCreditsInFirestore({
+              profile: state.player,
+              locationId,
+              clueNumber,
+            });
+            set((latest) => {
+              const latestLoc = Array.isArray(latest.unlockedClues[locationId])
+                ? latest.unlockedClues[locationId]
+                : [];
+              const mergedLoc = Array.from(new Set([...latestLoc, clueNumber])).sort((a, b) => a - b);
+              return {
+                player: latest.player
+                  ? { ...latest.player, xp: txResult.newXp, level: txResult.newLevel }
+                  : latest.player,
+                unlockedClues: {
+                  ...latest.unlockedClues,
+                  [locationId]: mergedLoc,
+                },
+              };
+            });
+            if (txResult.alreadyUnlocked) {
+              return { ok: false, error: `Clue ${clueNumber} is already unlocked for this mystery.` };
+            }
+            return { ok: true };
+          } catch (err) {
+            return { ok: false, error: formatFirebaseAuthError(err) };
+          }
+        }
+
+        const nextLevel = calculateLevelFromXp(validation.nextXp);
+        set((latest) => ({
+          player: latest.player
+            ? { ...latest.player, xp: validation.nextXp, level: nextLevel }
+            : latest.player,
+          unlockedClues: {
+            ...latest.unlockedClues,
+            [locationId]: nextForLoc,
+          },
+        }));
+        return { ok: true };
+      },
       setLeaderboard: (leaderboard) => set({ leaderboard }),
       setSuspiciousLogs: (suspiciousLogs) => set({ suspiciousLogs }),
       setTeam: (team) => set({ team }),
@@ -430,6 +516,7 @@ export const useQuestStore = create<QuestStoreState>()(
           stamps: [],
           solvedRiddleIds: [],
           solvedLogicIds: [],
+          unlockedClues: {},
           dailyChallenges: INITIAL_DAILY_CHALLENGES,
           lastTreasureUnlock: null,
           team: null,
@@ -612,6 +699,13 @@ export const useQuestStore = create<QuestStoreState>()(
           set({ authModalOpen: true });
           return;
         }
+        if (!isValidVerificationMethodForMysteryCredits(payload.method)) {
+          return;
+        }
+        const safeXpAwarded = Math.round(Number(payload.xpAwarded) || 0);
+        if (safeXpAwarded <= 0) {
+          return;
+        }
         const alreadyUnlocked = state.stamps.some((s) => s.locationId === payload.location.id);
         if (alreadyUnlocked) {
           return;
@@ -621,13 +715,13 @@ export const useQuestStore = create<QuestStoreState>()(
           locationName: payload.location.name,
           stampCode: payload.stampCode,
           unlockedAt: new Date().toISOString(),
-          xpAwarded: payload.xpAwarded,
+          xpAwarded: safeXpAwarded,
           method: payload.method,
           elevationMeters: payload.location.elevationMeters,
         };
 
         const nextStamps = [...state.stamps, newStamp];
-        const gainedXp = payload.xpAwarded;
+        const gainedXp = safeXpAwarded;
         const nextXp = state.player.xp + gainedXp;
         const nextLevel = calculateLevelFromXp(nextXp);
         const updatedPlayer: PlayerProfile = {
@@ -657,15 +751,60 @@ export const useQuestStore = create<QuestStoreState>()(
           stamps: nextStamps,
           player: updatedPlayer,
           leaderboard: nextLeaderboard,
-          lastTreasureUnlock: payload,
+          lastTreasureUnlock: { ...payload, xpAwarded: safeXpAwarded },
           team: state.team
             ? { ...state.team, totalXp: state.team.totalXp + gainedXp }
             : state.team,
         });
 
-        postLeaderboardEntry({ ...lbEntry, isCurrentUser: undefined });
-        void syncStampAndLeaderboardToFirestore(updatedPlayer, newStamp, nextStamps.length).catch(() => {});
-        void syncUserProfileToFirestore(updatedPlayer).catch(() => {});
+        if (!updatedPlayer.isGuest && auth.currentUser) {
+          pendingCreditSyncCount += 1;
+          void awardMysteryCreditsInFirestore({ profile: updatedPlayer, stamp: newStamp })
+            .then((txRes) => {
+              const shouldReconcileBalance = txRes.alreadyAwarded || pendingCreditSyncCount <= 1;
+              if (shouldReconcileBalance) {
+                const latest = get();
+                if (latest.player && latest.player.uid === updatedPlayer.uid) {
+                  const reconciledPlayer: PlayerProfile = {
+                    ...latest.player,
+                    xp: txRes.newXp,
+                    level: txRes.newLevel,
+                  };
+                  const reconciledLbEntry: LeaderboardEntry = {
+                    uid: reconciledPlayer.uid,
+                    username: reconciledPlayer.username,
+                    avatarUrl: reconciledPlayer.avatarUrl,
+                    xp: reconciledPlayer.xp,
+                    level: reconciledPlayer.level,
+                    stampsCount: latest.stamps.length,
+                    mode: reconciledPlayer.adventureMode,
+                    teamName: reconciledPlayer.teamName,
+                    isCurrentUser: true,
+                  };
+                  const reconciledBoard = [
+                    ...latest.leaderboard.filter((e) => e.uid !== reconciledPlayer.uid),
+                    reconciledLbEntry,
+                  ].sort((a, b) => b.xp - a.xp);
+                  set({
+                    player: reconciledPlayer,
+                    leaderboard: reconciledBoard,
+                  });
+                  postLeaderboardEntry({ ...reconciledLbEntry, isCurrentUser: undefined });
+                  void syncStampAndLeaderboardToFirestore(
+                    reconciledPlayer,
+                    null,
+                    latest.stamps.length
+                  ).catch(() => {});
+                }
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              pendingCreditSyncCount = Math.max(0, pendingCreditSyncCount - 1);
+            });
+        } else {
+          postLeaderboardEntry({ ...lbEntry, isCurrentUser: undefined });
+        }
       },
 
       completeLogicChallenge: (challengeId, xpReward) => {
@@ -706,25 +845,32 @@ export const useQuestStore = create<QuestStoreState>()(
         });
 
         postLeaderboardEntry({ ...lbEntry, isCurrentUser: undefined });
-        void syncUserProfileToFirestore(updatedPlayer).catch(() => {});
-        void syncStampAndLeaderboardToFirestore(updatedPlayer, null, state.stamps.length).catch(() => {});
         return true;
       },
 
       dismissTreasureModal: () => set({ lastTreasureUnlock: null }),
 
       completeDailyChallenge: (targetType) => {
+        // Solving/answering a mystery never grants credits
+        if (targetType === 'riddle') return;
+
         const state = get();
         if (!state.player) return;
         let bonus = 0;
+        let matchedChallengeId: 'daily-scanner' | 'daily-questbot' | null = null;
         const nextChallenges = state.dailyChallenges.map((ch) => {
-          if (ch.targetType === targetType && !ch.completed) {
+          if (
+            ch.targetType === targetType &&
+            !ch.completed &&
+            (ch.id === 'daily-scanner' || ch.id === 'daily-questbot')
+          ) {
             bonus += ch.xpReward;
+            matchedChallengeId = ch.id;
             return { ...ch, completed: true };
           }
           return ch;
         });
-        if (bonus === 0) {
+        if (bonus === 0 || !matchedChallengeId) {
           set({ dailyChallenges: nextChallenges });
           return;
         }
@@ -739,7 +885,51 @@ export const useQuestStore = create<QuestStoreState>()(
           player: updatedPlayer,
         });
 
-        if (state.stamps.length > 0 || updatedPlayer.xp > 0) {
+        if (!updatedPlayer.isGuest && auth.currentUser) {
+          const challengeId = matchedChallengeId;
+          const amount: 40 | 100 = challengeId === 'daily-scanner' ? 100 : 40;
+          pendingCreditSyncCount += 1;
+          void awardDailyBonusInFirestore({
+            profile: updatedPlayer,
+            challengeId,
+            amount,
+          })
+            .then((txRes) => {
+              if (txRes.alreadyAwarded || pendingCreditSyncCount <= 1) {
+                const latest = get();
+                if (latest.player && latest.player.uid === updatedPlayer.uid) {
+                  const reconciledPlayer: PlayerProfile = {
+                    ...latest.player,
+                    xp: txRes.newXp,
+                    level: txRes.newLevel,
+                  };
+                  set({ player: reconciledPlayer });
+                  if (latest.stamps.length > 0 || reconciledPlayer.xp > 0) {
+                    const lbEntry: LeaderboardEntry = {
+                      uid: reconciledPlayer.uid,
+                      username: reconciledPlayer.username,
+                      avatarUrl: reconciledPlayer.avatarUrl,
+                      xp: reconciledPlayer.xp,
+                      level: reconciledPlayer.level,
+                      stampsCount: latest.stamps.length,
+                      mode: reconciledPlayer.adventureMode,
+                      teamName: reconciledPlayer.teamName,
+                    };
+                    postLeaderboardEntry(lbEntry);
+                    void syncStampAndLeaderboardToFirestore(
+                      reconciledPlayer,
+                      null,
+                      latest.stamps.length
+                    ).catch(() => {});
+                  }
+                }
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              pendingCreditSyncCount = Math.max(0, pendingCreditSyncCount - 1);
+            });
+        } else if (state.stamps.length > 0 || updatedPlayer.xp > 0) {
           postLeaderboardEntry({
             uid: updatedPlayer.uid,
             username: updatedPlayer.username,
@@ -750,10 +940,21 @@ export const useQuestStore = create<QuestStoreState>()(
             mode: updatedPlayer.adventureMode,
             teamName: updatedPlayer.teamName,
           });
-          void syncUserProfileToFirestore(updatedPlayer).catch(() => {});
-          void syncStampAndLeaderboardToFirestore(updatedPlayer, null, state.stamps.length).catch(() => {});
         }
       },
+
+      setCompletedDailyChallengeIds: (completedIds) =>
+        set((state) => {
+          const completedSet = new Set(completedIds);
+          return {
+            dailyChallenges: INITIAL_DAILY_CHALLENGES.map((ch) => ({
+              ...ch,
+              completed:
+                completedSet.has(ch.id) ||
+                Boolean(state.dailyChallenges.find((existing) => existing.id === ch.id && existing.completed)),
+            })),
+          };
+        }),
 
       saveOfflineClues: () => set({ offlineCluesSaved: true }),
 
@@ -962,7 +1163,7 @@ export const useQuestStore = create<QuestStoreState>()(
     }),
     {
       name: 'darjeeling-quest-state-v1',
-      version: 6,
+      version: 7,
       migrate: (persistedState: unknown) => {
         if (!persistedState || typeof persistedState !== 'object') return persistedState;
         const state = persistedState as Record<string, unknown>;
@@ -985,6 +1186,7 @@ export const useQuestStore = create<QuestStoreState>()(
             stamps: [],
             solvedRiddleIds: [],
             solvedLogicIds: [],
+            unlockedClues: {},
             dailyChallenges: INITIAL_DAILY_CHALLENGES,
             team: null,
             leaderboard: [],
@@ -1014,12 +1216,37 @@ export const useQuestStore = create<QuestStoreState>()(
           (a, b) => a.order - b.order
         );
 
+        const rawDaily = Array.isArray(state.dailyChallenges)
+          ? (state.dailyChallenges as DailyChallenge[])
+          : INITIAL_DAILY_CHALLENGES;
+        const cleanedDaily = INITIAL_DAILY_CHALLENGES.map((def) => {
+          const prev = rawDaily.find((d) => d?.id === def.id);
+          return prev ? { ...def, completed: Boolean(prev.completed) } : def;
+        });
+
+        const persistedDiff = normalizeDifficulty(String(state.preferredDifficulty || 'Hard'));
+        const persistedLang: LanguageCode = normalizeLanguage(
+          player && typeof player === 'object' && typeof player.language === 'string'
+            ? player.language
+            : typeof state.preferredLanguage === 'string'
+              ? state.preferredLanguage
+              : 'en'
+        );
+        const firstLoc = upgradedLocations[0] || DARJEELING_LOCATIONS[0];
+
         return {
           ...state,
-          preferredDifficulty: normalizeDifficulty(String(state.preferredDifficulty || 'Hard')),
+          preferredDifficulty: persistedDiff,
+          preferredLanguage: persistedLang,
           locations: upgradedLocations,
+          activeRiddle: firstLoc ? buildDefaultRiddle(firstLoc, persistedDiff, persistedLang) : null,
           stamps: rawStamps,
           solvedLogicIds: Array.isArray(state.solvedLogicIds) ? state.solvedLogicIds : [],
+          unlockedClues:
+            state.unlockedClues && typeof state.unlockedClues === 'object'
+              ? (state.unlockedClues as Record<string, number[]>)
+              : {},
+          dailyChallenges: cleanedDaily,
           leaderboard: [],
           suspiciousLogs: [],
         };
@@ -1034,11 +1261,25 @@ export const useQuestStore = create<QuestStoreState>()(
         stamps: state.stamps,
         solvedRiddleIds: state.solvedRiddleIds,
         solvedLogicIds: state.solvedLogicIds,
+        unlockedClues: state.unlockedClues,
         dailyChallenges: state.dailyChallenges,
         team: state.team,
         locations: state.locations,
         events: state.events,
       }),
+      onRehydrateStorage: () => (rehydrated) => {
+        if (!rehydrated) return;
+        const lang = normalizeLanguage(rehydrated.player?.language || rehydrated.preferredLanguage);
+        const diff = normalizeDifficulty(
+          rehydrated.player?.difficulty || rehydrated.preferredDifficulty || 'Hard'
+        );
+        const loc =
+          rehydrated.locations.find((l) => l.id === rehydrated.selectedLocationId) ||
+          rehydrated.locations[0];
+        if (loc && rehydrated.activeRiddle?.language !== lang) {
+          rehydrated.setActiveRiddle(buildDefaultRiddle(loc, diff, lang));
+        }
+      },
     }
   )
 );

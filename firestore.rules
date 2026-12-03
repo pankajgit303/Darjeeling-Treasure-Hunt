@@ -36,7 +36,7 @@ service cloud.firestore {
 
     function isValidUserPublic(data, userId) {
       return data.keys().hasAll(['uid', 'username', 'passportId', 'xp', 'level', 'adventureMode', 'difficulty', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'username', 'avatarUrl', 'passportId', 'xp', 'level', 'streakDays', 'adventureMode', 'difficulty', 'teamId', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'username', 'avatarUrl', 'passportId', 'xp', 'level', 'streakDays', 'adventureMode', 'difficulty', 'teamId', 'lastCreditTxId', 'updatedAt'])
         && data.uid == userId
         && isValidId(data.uid)
         && data.username is string && data.username.size() >= 2 && data.username.size() <= 48
@@ -48,6 +48,7 @@ service cloud.firestore {
         && data.adventureMode in ['Solo Adventure', 'Team Adventure', 'Expedition Challenge', 'Festival Challenge']
         && data.difficulty in ['Easy', 'Hard', 'Extreme']
         && (!('teamId' in data) || (data.teamId is string && data.teamId.size() <= 128))
+        && (!('lastCreditTxId' in data) || isValidId(data.lastCreditTxId))
         && data.updatedAt == request.time;
     }
 
@@ -72,6 +73,47 @@ service cloud.firestore {
         && data.completedIds.size() <= 10
         && (data.completedIds.size() == 0 || data.completedIds[0] is string)
         && data.updatedAt == request.time;
+    }
+
+    function isValidUnlockedClue(data, userId, clueDocId) {
+      return data.keys().hasAll(['id', 'uid', 'locationId', 'clueNumber', 'costCredits', 'unlockedAt'])
+        && data.keys().hasOnly(['id', 'uid', 'locationId', 'clueNumber', 'costCredits', 'unlockedAt'])
+        && data.id == clueDocId
+        && isValidId(data.id)
+        && data.uid == userId
+        && isValidId(data.uid)
+        && isValidId(data.locationId)
+        && data.locationId.size() <= 120
+        && data.clueNumber is int && data.clueNumber in [1, 2, 3]
+        && (
+          (data.clueNumber == 1 && data.id == data.locationId + '_clue_1') ||
+          (data.clueNumber == 2 && data.id == data.locationId + '_clue_2') ||
+          (data.clueNumber == 3 && data.id == data.locationId + '_clue_3')
+        )
+        && data.costCredits is int && data.costCredits == 10
+        && data.unlockedAt == request.time;
+    }
+
+    function isValidCreditTransaction(data, userId, txId) {
+      return data.keys().hasAll(['id', 'uid', 'type', 'amount', 'balanceAfter', 'reason', 'createdAt'])
+        && data.keys().hasOnly([
+          'id', 'uid', 'type', 'amount', 'balanceAfter',
+          'locationId', 'method', 'clueNumber', 'dailyId', 'dateKey', 'reason', 'createdAt'
+        ])
+        && data.id == txId
+        && isValidId(data.id)
+        && data.uid == userId
+        && isValidId(data.uid)
+        && data.type in ['welcome_bonus', 'mystery_reward', 'clue_purchase', 'daily_bonus']
+        && data.amount is int && data.amount >= -1000 && data.amount <= 5000
+        && data.balanceAfter is int && data.balanceAfter >= 0 && data.balanceAfter <= 1000000
+        && (!('locationId' in data) || (isValidId(data.locationId) && data.locationId.size() <= 110))
+        && (!('method' in data) || data.method in ['qr', 'scanner+gps'])
+        && (!('clueNumber' in data) || (data.clueNumber is int && data.clueNumber in [1, 2, 3]))
+        && (!('dailyId' in data) || data.dailyId in ['daily-scanner', 'daily-questbot'])
+        && (!('dateKey' in data) || isValidDateKey(data.dateKey))
+        && data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 200
+        && data.createdAt == request.time;
     }
 
     function isValidLocation(data, locId) {
@@ -154,13 +196,14 @@ service cloud.firestore {
 
     function isValidProgress(data, progressId) {
       return data.keys().hasAll(['id', 'uid', 'locationId', 'xpAwarded', 'stampCode', 'unlockedAt'])
-        && data.keys().hasOnly(['id', 'uid', 'locationId', 'xpAwarded', 'stampCode', 'unlockedAt'])
+        && data.keys().hasOnly(['id', 'uid', 'locationId', 'xpAwarded', 'stampCode', 'method', 'unlockedAt'])
         && data.id == progressId
         && isValidId(data.id)
         && isValidId(data.uid)
         && isValidId(data.locationId)
         && data.xpAwarded is int && data.xpAwarded >= 0 && data.xpAwarded <= 5000
         && data.stampCode is string && data.stampCode.size() >= 2 && data.stampCode.size() <= 64
+        && (!('method' in data) || data.method in ['qr', 'scanner+gps'])
         && data.unlockedAt == request.time;
     }
 
@@ -213,10 +256,38 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isValidId(userId) && isSignedIn();
       allow list: if false;
-      allow create: if isValidId(userId) && isOwner(userId) && isValidUserPublic(incoming(), userId);
+      allow create: if isValidId(userId) && isOwner(userId) && isValidUserPublic(incoming(), userId) && (
+        isAdmin() ||
+        (
+          incoming().xp == 50
+          && incoming().level == 1
+          && 'lastCreditTxId' in incoming()
+          && incoming().lastCreditTxId == 'welcome_bonus'
+          && !exists(/databases/$(database)/documents/users/$(userId)/creditTransactions/welcome_bonus)
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/creditTransactions/welcome_bonus)
+          && getAfter(/databases/$(database)/documents/users/$(userId)/creditTransactions/welcome_bonus).data.type == 'welcome_bonus'
+          && getAfter(/databases/$(database)/documents/users/$(userId)/creditTransactions/welcome_bonus).data.amount == 50
+          && getAfter(/databases/$(database)/documents/users/$(userId)/creditTransactions/welcome_bonus).data.balanceAfter == 50
+        )
+      );
       allow update: if isValidId(userId) && isValidUserPublic(incoming(), userId) && (
         isAdmin() ||
-        (isOwner(userId) && incoming().uid == existing().uid && incoming().passportId == existing().passportId && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'avatarUrl', 'xp', 'level', 'streakDays', 'adventureMode', 'difficulty', 'teamId', 'updatedAt']))
+        (
+          isOwner(userId)
+          && incoming().uid == existing().uid
+          && incoming().passportId == existing().passportId
+          && incoming().diff(existing()).affectedKeys().hasOnly(['username', 'avatarUrl', 'xp', 'level', 'streakDays', 'adventureMode', 'difficulty', 'teamId', 'lastCreditTxId', 'updatedAt'])
+          && (
+            incoming().xp == existing().xp ||
+            (
+              'lastCreditTxId' in incoming()
+              && isValidId(incoming().lastCreditTxId)
+              && !exists(/databases/$(database)/documents/users/$(userId)/creditTransactions/$(incoming().lastCreditTxId))
+              && existsAfter(/databases/$(database)/documents/users/$(userId)/creditTransactions/$(incoming().lastCreditTxId))
+              && getAfter(/databases/$(database)/documents/users/$(userId)/creditTransactions/$(incoming().lastCreditTxId)).data.balanceAfter == incoming().xp
+            )
+          )
+        )
       );
       allow delete: if isValidId(userId) && isAdmin();
 
@@ -234,6 +305,83 @@ service cloud.firestore {
         allow create: if isValidId(userId) && isValidDateKey(dateKey) && isOwner(userId) && isValidUserDaily(incoming(), userId, dateKey);
         allow update: if isValidId(userId) && isValidDateKey(dateKey) && isOwner(userId) && isValidUserDaily(incoming(), userId, dateKey) && incoming().uid == existing().uid && incoming().dateKey == existing().dateKey;
         allow delete: if isValidId(userId) && isValidDateKey(dateKey) && isAdmin();
+      }
+
+      match /unlockedClues/{clueDocId} {
+        allow get: if isValidId(userId) && isValidId(clueDocId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin()) && resource.data.uid == userId;
+        allow create: if isValidId(userId)
+          && isValidId(clueDocId)
+          && isOwner(userId)
+          && isValidUnlockedClue(incoming(), userId, clueDocId)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && get(/databases/$(database)/documents/users/$(userId)).data.xp >= 10
+          && getAfter(/databases/$(database)/documents/users/$(userId)).data.xp == get(/databases/$(database)/documents/users/$(userId)).data.xp - 10
+          && !exists(/databases/$(database)/documents/users/$(userId)/creditTransactions/$('clue_' + clueDocId))
+          && existsAfter(/databases/$(database)/documents/users/$(userId)/creditTransactions/$('clue_' + clueDocId));
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(clueDocId) && isAdmin();
+      }
+
+      match /creditTransactions/{transactionId} {
+        allow get: if isValidId(userId) && isValidId(transactionId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin()) && resource.data.uid == userId;
+        allow create: if isValidId(userId)
+          && isValidId(transactionId)
+          && isOwner(userId)
+          && isValidCreditTransaction(incoming(), userId, transactionId)
+          && (
+            (
+              incoming().type == 'welcome_bonus'
+              && transactionId == 'welcome_bonus'
+              && incoming().amount == 50
+              && incoming().balanceAfter == 50
+              && !exists(/databases/$(database)/documents/users/$(userId))
+              && existsAfter(/databases/$(database)/documents/users/$(userId))
+              && getAfter(/databases/$(database)/documents/users/$(userId)).data.xp == 50
+            )
+            || (
+              incoming().type == 'mystery_reward'
+              && 'locationId' in incoming()
+              && 'method' in incoming()
+              && incoming().method in ['qr', 'scanner+gps']
+              && transactionId == 'mystery_' + incoming().locationId
+              && incoming().amount >= 25
+              && incoming().amount <= 5000
+              && exists(/databases/$(database)/documents/users/$(userId))
+              && getAfter(/databases/$(database)/documents/users/$(userId)).data.xp == get(/databases/$(database)/documents/users/$(userId)).data.xp + incoming().amount
+              && incoming().balanceAfter == getAfter(/databases/$(database)/documents/users/$(userId)).data.xp
+              && !exists(/databases/$(database)/documents/progress/$(userId + '_' + incoming().locationId))
+              && existsAfter(/databases/$(database)/documents/progress/$(userId + '_' + incoming().locationId))
+            )
+            || (
+              incoming().type == 'clue_purchase'
+              && 'locationId' in incoming()
+              && 'clueNumber' in incoming()
+              && (
+                (incoming().clueNumber == 1 && transactionId == 'clue_' + incoming().locationId + '_clue_1' && existsAfter(/databases/$(database)/documents/users/$(userId)/unlockedClues/$(incoming().locationId + '_clue_1'))) ||
+                (incoming().clueNumber == 2 && transactionId == 'clue_' + incoming().locationId + '_clue_2' && existsAfter(/databases/$(database)/documents/users/$(userId)/unlockedClues/$(incoming().locationId + '_clue_2'))) ||
+                (incoming().clueNumber == 3 && transactionId == 'clue_' + incoming().locationId + '_clue_3' && existsAfter(/databases/$(database)/documents/users/$(userId)/unlockedClues/$(incoming().locationId + '_clue_3')))
+              )
+              && incoming().amount == -10
+              && exists(/databases/$(database)/documents/users/$(userId))
+              && get(/databases/$(database)/documents/users/$(userId)).data.xp >= 10
+              && getAfter(/databases/$(database)/documents/users/$(userId)).data.xp == get(/databases/$(database)/documents/users/$(userId)).data.xp - 10
+              && incoming().balanceAfter == getAfter(/databases/$(database)/documents/users/$(userId)).data.xp
+            )
+            || (
+              incoming().type == 'daily_bonus'
+              && 'dailyId' in incoming()
+              && 'dateKey' in incoming()
+              && transactionId == 'daily_' + incoming().dateKey + '_' + incoming().dailyId
+              && incoming().amount in [40, 100]
+              && exists(/databases/$(database)/documents/users/$(userId))
+              && getAfter(/databases/$(database)/documents/users/$(userId)).data.xp == get(/databases/$(database)/documents/users/$(userId)).data.xp + incoming().amount
+              && incoming().balanceAfter == getAfter(/databases/$(database)/documents/users/$(userId)).data.xp
+            )
+          );
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(transactionId) && isAdmin();
       }
     }
 
@@ -269,11 +417,21 @@ service cloud.firestore {
     match /progress/{progressId} {
       allow get: if isValidId(progressId) && isSignedIn() && (existing().uid == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.uid == request.auth.uid || isAdmin());
-      allow create: if isValidId(progressId) && isSignedIn() && isValidProgress(incoming(), progressId) && incoming().uid == request.auth.uid;
-      allow update: if isValidId(progressId) && isValidProgress(incoming(), progressId) && (
-        isAdmin() ||
-        (isSignedIn() && existing().uid == request.auth.uid && incoming().uid == existing().uid && incoming().locationId == existing().locationId && incoming().diff(existing()).affectedKeys().hasOnly(['xpAwarded', 'stampCode', 'unlockedAt']))
-      );
+      allow create: if isValidId(progressId)
+        && isSignedIn()
+        && isValidProgress(incoming(), progressId)
+        && incoming().uid == request.auth.uid
+        && (
+          isAdmin() ||
+          (
+            progressId == incoming().uid + '_' + incoming().locationId
+            && 'method' in incoming()
+            && incoming().method in ['qr', 'scanner+gps']
+            && !exists(/databases/$(database)/documents/users/$(request.auth.uid)/creditTransactions/$(('mystery_' + incoming().locationId)))
+            && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid)/creditTransactions/$(('mystery_' + incoming().locationId)))
+          )
+        );
+      allow update: if isValidId(progressId) && isAdmin() && isValidProgress(incoming(), progressId);
       allow delete: if isValidId(progressId) && isAdmin();
     }
 
