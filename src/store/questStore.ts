@@ -125,6 +125,14 @@ interface QuestStoreState {
   }) => PlayerProfile;
   setStamps: (stamps: PassportStamp[]) => void;
   setUnlockedClues: (unlockedClues: Record<string, number[]>) => void;
+  restoreAndMergeUserProgress: (
+    uid: string,
+    remote: {
+      stamps: PassportStamp[];
+      unlockedClues: Record<string, number[]>;
+      completedDailyIds: string[];
+    }
+  ) => void;
   saveVerifiedPhoto: (locationId: string, dataUrl: string) => void;
   purchaseClueWithCredits: (
     locationId: string,
@@ -217,6 +225,66 @@ function normalizeLocationsList(locs: DestinationLocation[]): DestinationLocatio
 }
 
 let pendingCreditSyncCount = 0;
+
+interface LocalUserProgressSnapshot {
+  stamps: PassportStamp[];
+  solvedRiddleIds: string[];
+  solvedLogicIds: string[];
+  unlockedClues: Record<string, number[]>;
+  verifiedPhotos: Record<string, string>;
+  xp: number;
+  level: number;
+}
+
+const USER_PROGRESS_BACKUP_PREFIX = 'dq_user_progress_v1_';
+
+function saveUserProgressBackup(uid: string, snapshot: LocalUserProgressSnapshot): void {
+  if (typeof window === 'undefined' || !uid) return;
+  const key = `${USER_PROGRESS_BACKUP_PREFIX}${uid}`;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(snapshot));
+  } catch {
+    try {
+      // If verifiedPhotos exceeds localStorage quota, still persist stamps, credits & badges
+      window.localStorage.setItem(key, JSON.stringify({ ...snapshot, verifiedPhotos: {} }));
+    } catch {
+      // ignore storage restrictions
+    }
+  }
+}
+
+function loadUserProgressBackup(uid: string): LocalUserProgressSnapshot | null {
+  if (typeof window === 'undefined' || !uid) return null;
+  try {
+    const raw = window.localStorage.getItem(`${USER_PROGRESS_BACKUP_PREFIX}${uid}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LocalUserProgressSnapshot>;
+    return {
+      stamps: Array.isArray(parsed.stamps) ? parsed.stamps : [],
+      solvedRiddleIds: Array.isArray(parsed.solvedRiddleIds) ? parsed.solvedRiddleIds : [],
+      solvedLogicIds: Array.isArray(parsed.solvedLogicIds) ? parsed.solvedLogicIds : [],
+      unlockedClues: parsed.unlockedClues && typeof parsed.unlockedClues === 'object' ? parsed.unlockedClues : {},
+      verifiedPhotos: parsed.verifiedPhotos && typeof parsed.verifiedPhotos === 'object' ? parsed.verifiedPhotos : {},
+      xp: typeof parsed.xp === 'number' && Number.isFinite(parsed.xp) ? Math.max(0, Math.round(parsed.xp)) : 0,
+      level: typeof parsed.level === 'number' && Number.isFinite(parsed.level) ? Math.max(1, Math.round(parsed.level)) : 1,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function persistCurrentUserBackup(state: QuestStoreState): void {
+  if (!state.player || state.player.isGuest) return;
+  saveUserProgressBackup(state.player.uid, {
+    stamps: state.stamps,
+    solvedRiddleIds: state.solvedRiddleIds,
+    solvedLogicIds: state.solvedLogicIds,
+    unlockedClues: state.unlockedClues,
+    verifiedPhotos: state.verifiedPhotos,
+    xp: state.player.xp,
+    level: state.player.level,
+  });
+}
 
 function postLeaderboardEntry(entry: LeaderboardEntry) {
   void fetch('/api/leaderboard', {
@@ -554,13 +622,99 @@ export const useQuestStore = create<QuestStoreState>()(
 
       setStamps: (stamps) => set({ stamps }),
       setUnlockedClues: (unlockedClues) => set({ unlockedClues }),
-      saveVerifiedPhoto: (locationId, dataUrl) =>
+      restoreAndMergeUserProgress: (uid, remote) => {
+        const state = get();
+        const backup = loadUserProgressBackup(uid);
+        const remoteByLoc = new Map(remote.stamps.map((s) => [s.locationId, s]));
+        const mergedMap = new Map<string, PassportStamp>();
+        for (const s of remote.stamps) {
+          mergedMap.set(s.locationId, s);
+        }
+        const missingInRemote: PassportStamp[] = [];
+        for (const s of backup?.stamps || []) {
+          if (!remoteByLoc.has(s.locationId)) {
+            mergedMap.set(s.locationId, s);
+            missingInRemote.push(s);
+          }
+        }
+        const mergedStamps = Array.from(mergedMap.values());
+
+        const mergedSolvedRiddles = Array.from(
+          new Set([
+            ...state.solvedRiddleIds,
+            ...(backup?.solvedRiddleIds || []),
+            ...mergedStamps.map((s) => s.locationId),
+          ])
+        );
+        const mergedSolvedLogic = Array.from(
+          new Set([...state.solvedLogicIds, ...(backup?.solvedLogicIds || [])])
+        );
+
+        const mergedClues: Record<string, number[]> = { ...(backup?.unlockedClues || {}) };
+        for (const [locId, nums] of Object.entries(remote.unlockedClues || {})) {
+          mergedClues[locId] = Array.from(new Set([...(mergedClues[locId] || []), ...nums])).sort(
+            (a, b) => a - b
+          );
+        }
+
+        const mergedPhotos: Record<string, string> = {
+          ...(backup?.verifiedPhotos || {}),
+          ...state.verifiedPhotos,
+        };
+
+        const currentPlayer = state.player;
+        const stampXpFloor = mergedStamps.reduce((sum, s) => sum + (Number(s.xpAwarded) || 0), 0);
+        const bestXp = Math.max(currentPlayer?.xp ?? 0, backup?.xp ?? 0, stampXpFloor);
+        const nextPlayer =
+          currentPlayer && currentPlayer.uid === uid
+            ? {
+                ...currentPlayer,
+                xp: bestXp,
+                level: calculateLevelFromXp(bestXp),
+              }
+            : currentPlayer;
+
+        const nextChallenges = state.dailyChallenges.map((ch) => ({
+          ...ch,
+          completed: remote.completedDailyIds.includes(ch.id) || ch.completed,
+        }));
+
+        set({
+          stamps: mergedStamps,
+          solvedRiddleIds: mergedSolvedRiddles,
+          solvedLogicIds: mergedSolvedLogic,
+          unlockedClues: mergedClues,
+          verifiedPhotos: mergedPhotos,
+          dailyChallenges: nextChallenges,
+          player: nextPlayer,
+        });
+
+        saveUserProgressBackup(uid, {
+          stamps: mergedStamps,
+          solvedRiddleIds: mergedSolvedRiddles,
+          solvedLogicIds: mergedSolvedLogic,
+          unlockedClues: mergedClues,
+          verifiedPhotos: mergedPhotos,
+          xp: nextPlayer?.xp ?? bestXp,
+          level: nextPlayer?.level ?? calculateLevelFromXp(bestXp),
+        });
+
+        // Backfill any locally unlocked stamps that hadn't reached Firestore yet
+        if (nextPlayer && !nextPlayer.isGuest && auth.currentUser && missingInRemote.length > 0) {
+          for (const stamp of missingInRemote) {
+            void awardMysteryCreditsInFirestore({ profile: nextPlayer, stamp }).catch(() => {});
+          }
+        }
+      },
+      saveVerifiedPhoto: (locationId, dataUrl) => {
         set((state) => ({
           verifiedPhotos: {
             ...state.verifiedPhotos,
             [locationId]: dataUrl,
           },
-        })),
+        }));
+        persistCurrentUserBackup(get());
+      },
       purchaseClueWithCredits: async (locationId, clueNumber) => {
         const state = get();
         if (!state.player) {
@@ -630,7 +784,8 @@ export const useQuestStore = create<QuestStoreState>()(
       setSuspiciousLogs: (suspiciousLogs) => set({ suspiciousLogs }),
       setTeam: (team) => set({ team }),
 
-      logoutPlayer: () =>
+      logoutPlayer: () => {
+        persistCurrentUserBackup(get());
         set((state) => ({
           player: null,
           activeView:
@@ -645,12 +800,13 @@ export const useQuestStore = create<QuestStoreState>()(
           solvedRiddleIds: [],
           solvedLogicIds: [],
           unlockedClues: {},
-      verifiedPhotos: {},
+          verifiedPhotos: {},
           dailyChallenges: INITIAL_DAILY_CHALLENGES,
           lastTreasureUnlock: null,
           team: null,
           leaderboard: state.leaderboard.map((row) => ({ ...row, isCurrentUser: false })),
-        })),
+        }));
+      },
 
       updateAdventureSettings: (adventureMode, difficulty, language) => {
         const state = get();
@@ -882,12 +1038,14 @@ export const useQuestStore = create<QuestStoreState>()(
 
       setActiveRiddle: (activeRiddle) => set({ activeRiddle }),
 
-      markRiddleSolved: (locationId) =>
+      markRiddleSolved: (locationId) => {
         set((state) => ({
           solvedRiddleIds: state.solvedRiddleIds.includes(locationId)
             ? state.solvedRiddleIds
             : [...state.solvedRiddleIds, locationId],
-        })),
+        }));
+        persistCurrentUserBackup(get());
+      },
 
       revealHint: (hintText) =>
         set((state) => {
@@ -966,6 +1124,7 @@ export const useQuestStore = create<QuestStoreState>()(
             ? { ...state.team, totalXp: state.team.totalXp + gainedXp }
             : state.team,
         });
+        persistCurrentUserBackup(get());
 
         if (!updatedPlayer.isGuest && auth.currentUser) {
           pendingCreditSyncCount += 1;
@@ -1059,6 +1218,7 @@ export const useQuestStore = create<QuestStoreState>()(
           player: updatedPlayer,
           leaderboard: nextLeaderboard,
         });
+        persistCurrentUserBackup(get());
 
         postLeaderboardEntry({ ...lbEntry, isCurrentUser: undefined });
         return true;

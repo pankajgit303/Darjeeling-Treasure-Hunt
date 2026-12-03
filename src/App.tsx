@@ -200,14 +200,16 @@ export default function App() {
             }
             const locs = useQuestStore.getState().locations;
             const [stamps, unlockedClues, completedDailyIds, fetchedTeam] = await Promise.all([
-              fetchUserProgressFromFirestore(fbUser.uid, locs),
+              fetchUserProgressFromFirestore(fbUser.uid, locs).catch(() => []),
               fetchUnlockedCluesFromFirestore(fbUser.uid).catch(() => ({})),
               fetchTodayDailyChallengesFromFirestore(fbUser.uid).catch(() => []),
               hydrated.teamId ? fetchTeamFromFirestore(hydrated.teamId).catch(() => null) : Promise.resolve(null),
             ]);
-            setStamps(stamps);
-            useQuestStore.getState().setUnlockedClues(unlockedClues);
-            useQuestStore.getState().setCompletedDailyChallengeIds(completedDailyIds);
+            useQuestStore.getState().restoreAndMergeUserProgress(fbUser.uid, {
+              stamps,
+              unlockedClues,
+              completedDailyIds,
+            });
             if (fetchedTeam) {
               useQuestStore.getState().setTeam(fetchedTeam);
             }

@@ -114,14 +114,16 @@ export const AuthModal: React.FC = () => {
     let hasTeam = Boolean(hydrated.teamId);
     try {
       const [savedStamps, unlockedClues, completedDailyIds, fetchedTeam] = await Promise.all([
-        fetchUserProgressFromFirestore(user.uid, locations),
+        fetchUserProgressFromFirestore(user.uid, locations).catch(() => []),
         fetchUnlockedCluesFromFirestore(user.uid).catch(() => ({})),
         fetchTodayDailyChallengesFromFirestore(user.uid).catch(() => []),
         hydrated.teamId ? fetchTeamFromFirestore(hydrated.teamId).catch(() => null) : Promise.resolve(null),
       ]);
-      setStamps(savedStamps);
-      setUnlockedClues(unlockedClues);
-      setCompletedDailyChallengeIds(completedDailyIds);
+      useQuestStore.getState().restoreAndMergeUserProgress(user.uid, {
+        stamps: savedStamps,
+        unlockedClues,
+        completedDailyIds,
+      });
       if (fetchedTeam) {
         hasTeam = true;
         useQuestStore.getState().setTeam(fetchedTeam);
