@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Compass,
@@ -13,11 +13,13 @@ import {
   formatFirebaseAuthError,
   registerWithEmailCredentials,
   resolveAdminStatus,
+  seedDefaultLocationsIfEmptyInFirestore,
   sendPasswordReset,
   signInWithEmailCredentials,
   signInWithGooglePopup,
   syncUserProfileToFirestore,
   uploadPlayerAvatar,
+  warmUpGooglePopupResolver,
 } from '../lib/firebase';
 import { useQuestStore } from '../store/questStore';
 import { AdventureMode, DifficultyLevel } from '../types/quest';
@@ -26,6 +28,7 @@ export const AuthModal: React.FC = () => {
   const {
     authModalOpen,
     setAuthModalOpen,
+    setAuthFlowInProgress,
     setAuthenticatedPlayer,
     setStamps,
     locations,
@@ -45,7 +48,23 @@ export const AuthModal: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (authModalOpen) {
+      warmUpGooglePopupResolver();
+    }
+  }, [authModalOpen]);
+
   if (!authModalOpen) return null;
+
+  const isTransientOfflineSyncError = (err: unknown): boolean => {
+    const raw = (err instanceof Error ? err.message : String(err)).toLowerCase();
+    return (
+      raw.includes('the client is offline') ||
+      raw.includes('unavailable') ||
+      raw.includes('deadline-exceeded') ||
+      raw.includes('failed to get document from server')
+    );
+  };
 
   const completeSignInSession = async (user: Awaited<ReturnType<typeof signInWithGooglePopup>>) => {
     const isAdmin = await resolveAdminStatus(user);
@@ -61,8 +80,24 @@ export const AuthModal: React.FC = () => {
         // Proceed even if storage avatar upload fails
       }
     }
-    const hydrated = await syncUserProfileToFirestore(profile);
+
+    let hydrated = profile;
+    try {
+      hydrated = await syncUserProfileToFirestore(profile, {
+        preferIncomingSettings: postAuthView !== 'admin',
+      });
+    } catch (syncErr) {
+      if (isTransientOfflineSyncError(syncErr)) {
+        console.warn('Firestore profile sync deferred while offline:', syncErr);
+      } else {
+        throw syncErr;
+      }
+    }
+
     setAuthenticatedPlayer(hydrated);
+    if (hydrated.isAdmin) {
+      void seedDefaultLocationsIfEmptyInFirestore(locations).catch(() => {});
+    }
     const savedStamps = await fetchUserProgressFromFirestore(user.uid, locations).catch(() => []);
     if (savedStamps.length > 0) setStamps(savedStamps);
 
@@ -75,12 +110,14 @@ export const AuthModal: React.FC = () => {
     setLoading(true);
     setError(null);
     setNotice(null);
+    setAuthFlowInProgress(true);
     try {
       const user = await signInWithGooglePopup();
       await completeSignInSession(user);
     } catch (err) {
       setError(formatFirebaseAuthError(err));
     } finally {
+      setAuthFlowInProgress(false);
       setLoading(false);
     }
   };
@@ -120,6 +157,7 @@ export const AuthModal: React.FC = () => {
     }
 
     setLoading(true);
+    setAuthFlowInProgress(true);
     try {
       const user =
         authTab === 'register'
@@ -134,6 +172,7 @@ export const AuthModal: React.FC = () => {
     } catch (err) {
       setError(formatFirebaseAuthError(err));
     } finally {
+      setAuthFlowInProgress(false);
       setLoading(false);
     }
   };
@@ -244,7 +283,7 @@ export const AuthModal: React.FC = () => {
                 d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.4 14.5 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.6H12z"
               />
             </svg>
-            <span>Continue with Google</span>
+            <span>{loading ? 'Connecting to Google...' : 'Continue with Google'}</span>
           </button>
 
           <div className="relative flex items-center justify-center text-[11px] uppercase tracking-wider text-[#030712]/50 dark:text-[#F5F1E8]/50">

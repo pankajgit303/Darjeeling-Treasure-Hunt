@@ -51,6 +51,7 @@ interface QuestStoreState {
   postAuthView: AppView | null;
   introComplete: boolean;
   authReady: boolean;
+  authFlowInProgress: boolean;
   soundMuted: boolean;
   authModalOpen: boolean;
   questBotOpen: boolean;
@@ -82,6 +83,7 @@ interface QuestStoreState {
   setPostAuthView: (view: AppView | null) => void;
   setIntroComplete: (done: boolean) => void;
   setAuthReady: (ready: boolean) => void;
+  setAuthFlowInProgress: (inProgress: boolean) => void;
   toggleSoundMuted: () => void;
   setAuthModalOpen: (open: boolean) => void;
   setQuestBotOpen: (open: boolean) => void;
@@ -152,6 +154,7 @@ export const useQuestStore = create<QuestStoreState>()(
       postAuthView: null,
       introComplete: false,
       authReady: false,
+      authFlowInProgress: false,
       soundMuted: false,
       authModalOpen: false,
       questBotOpen: false,
@@ -183,6 +186,7 @@ export const useQuestStore = create<QuestStoreState>()(
       setPostAuthView: (postAuthView) => set({ postAuthView }),
       setIntroComplete: (introComplete) => set({ introComplete }),
       setAuthReady: (authReady) => set({ authReady }),
+      setAuthFlowInProgress: (authFlowInProgress) => set({ authFlowInProgress }),
       toggleSoundMuted: () => set((s) => ({ soundMuted: !s.soundMuted })),
       setAuthModalOpen: (authModalOpen) => set({ authModalOpen }),
       setQuestBotOpen: (questBotOpen) => set({ questBotOpen }),

@@ -129,11 +129,39 @@ void testFirestoreConnection();
 
 export function formatFirebaseAuthError(err: unknown): string {
   const raw = err instanceof Error ? err.message : String(err);
+
+  if (raw.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(raw) as Partial<FirestoreErrorInfo>;
+      if (parsed && typeof parsed.error === 'string') {
+        const inner = parsed.error;
+        if (inner.includes('Quota exceeded')) {
+          return 'Firestore daily free-tier quota exceeded. Quota resets tomorrow; please try again later.';
+        }
+        if (inner.includes('Missing or insufficient permissions') || inner.includes('permission-denied')) {
+          return `Signed in with Google, but Firestore denied access (${parsed.path || 'profile'}). Please check Firestore rules or contact the organizer.`;
+        }
+        if (inner.includes('the client is offline') || inner.includes('unavailable')) {
+          return 'Signed in, but the Firestore database could not be reached right now. Check your connection and retry.';
+        }
+        return inner;
+      }
+    } catch {
+      // Fall through to standard auth error matching
+    }
+  }
+
   if (raw.includes('auth/invalid-credential') || raw.includes('auth/wrong-password') || raw.includes('auth/user-not-found')) {
     return 'Invalid email or password. Please check your credentials and try again.';
   }
   if (raw.includes('auth/email-already-in-use')) {
     return 'An account with this email already exists. Switch to Email Sign In to log in.';
+  }
+  if (raw.includes('auth/account-exists-with-different-credential')) {
+    return 'An account already exists with this email using Email & Password. Sign in with Email & Password instead.';
+  }
+  if (raw.includes('auth/credential-already-in-use')) {
+    return 'This Google account is already linked to another explorer profile.';
   }
   if (raw.includes('auth/weak-password')) {
     return 'Password must be at least 6 characters long.';
@@ -141,32 +169,62 @@ export function formatFirebaseAuthError(err: unknown): string {
   if (raw.includes('auth/invalid-email')) {
     return 'Please enter a valid email address.';
   }
+  if (raw.includes('auth/user-disabled')) {
+    return 'This account has been disabled. Contact the expedition organizer for assistance.';
+  }
+  if (raw.includes('auth/user-token-expired')) {
+    return 'Your authentication session expired. Please sign in again.';
+  }
   if (raw.includes('auth/popup-closed-by-user')) {
     return 'Google Sign-In popup was closed before completing authentication.';
   }
   if (raw.includes('auth/popup-blocked')) {
-    return 'Browser blocked the Google Sign-In popup. Please allow popups for this site and retry.';
+    return 'Browser blocked the Google Sign-In popup. Allow popups for this site (or open in a new browser tab) and retry.';
   }
   if (raw.includes('auth/cancelled-popup-request')) {
-    return 'Sign-in popup was superseded. Please try again.';
+    return 'Sign-in popup was superseded by another request. Please click Continue with Google once more.';
   }
-  if (raw.includes('auth/operation-not-allowed')) {
+  if (raw.includes('auth/web-storage-unsupported')) {
+    return 'Browser storage or third-party cookies required for Google Sign-In are blocked. Enable cookies/storage for this site or open in a new tab.';
+  }
+  if (raw.includes('auth/operation-not-supported-in-this-environment')) {
+    return 'Google Sign-In popup is not supported in this browser environment. Try opening the app in a standard browser tab.';
+  }
+  if (raw.includes('auth/operation-not-allowed') || raw.includes('auth/admin-restricted-operation')) {
     return 'This sign-in provider is not enabled yet in Firebase Authentication Console (enable Email/Password and Google sign-in methods).';
   }
   if (raw.includes('auth/too-many-requests')) {
     return 'Too many attempts. Please wait a moment before trying again.';
   }
-  if (raw.includes('auth/unauthorized-domain')) {
+  if (raw.includes('auth/unauthorized-domain') || raw.includes('auth/unauthorized-continue-uri')) {
     const host =
       typeof window !== 'undefined' && window.location?.hostname
         ? window.location.hostname
         : 'this domain';
     return `Domain "${host}" is not authorized for Firebase Authentication yet. Complete AI Studio Firebase setup or add "${host}" under Firebase Console → Authentication → Settings → Authorized domains.`;
   }
+  if (raw.includes('auth/invalid-api-key') || raw.includes('auth/app-not-authorized')) {
+    return 'Firebase Authentication app configuration error. Verify your Firebase project API key and authorized web app settings.';
+  }
+  if (raw.includes('auth/internal-error')) {
+    return 'Google Sign-In encountered a browser popup or iframe error (auth/internal-error). Allow popups and third-party cookies, or open the app in a new tab and try again.';
+  }
   if (raw.includes('auth/network-request-failed')) {
     return 'Network error reaching Firebase Authentication. Check your internet connection.';
   }
   return raw || 'Authentication failed.';
+}
+
+export function warmUpGooglePopupResolver(): void {
+  if (typeof window === 'undefined') return;
+  const authInternal = auth as unknown as {
+    _popupRedirectResolver?: {
+      _initialize?: (authInstance: typeof auth) => Promise<unknown>;
+    };
+  };
+  if (typeof authInternal._popupRedirectResolver?._initialize === 'function') {
+    void authInternal._popupRedirectResolver._initialize(auth).catch(() => {});
+  }
 }
 
 export async function signInWithGooglePopup(): Promise<User> {
@@ -247,13 +305,19 @@ export async function resolveAdminStatus(user: User): Promise<boolean> {
 
 const profileSyncInFlight = new Map<string, Promise<PlayerProfile>>();
 
-export async function syncUserProfileToFirestore(profile: PlayerProfile): Promise<PlayerProfile> {
+export async function syncUserProfileToFirestore(
+  profile: PlayerProfile,
+  options?: { preferIncomingSettings?: boolean }
+): Promise<PlayerProfile> {
   if (!auth.currentUser) return profile;
   const uid = auth.currentUser.uid;
 
   const existingPromise = profileSyncInFlight.get(uid);
   if (existingPromise) {
-    return existingPromise;
+    if (!options?.preferIncomingSettings) {
+      return existingPromise;
+    }
+    await existingPromise.catch(() => undefined);
   }
 
   const runSync = (async (): Promise<PlayerProfile> => {
@@ -291,17 +355,21 @@ export async function syncUserProfileToFirestore(profile: PlayerProfile): Promis
           typeof data.streakDays === 'number' ? Math.max(profile.streakDays, Math.round(data.streakDays)) : Math.max(1, Math.round(profile.streakDays));
 
         const normalizedMode: AdventureMode =
-          data.adventureMode === 'Solo Adventure' ||
-          data.adventureMode === 'Team Adventure' ||
-          data.adventureMode === 'Expedition Challenge'
-            ? data.adventureMode
-            : mergedProfile.adventureMode;
+          options?.preferIncomingSettings
+            ? mergedProfile.adventureMode
+            : data.adventureMode === 'Solo Adventure' ||
+                data.adventureMode === 'Team Adventure' ||
+                data.adventureMode === 'Expedition Challenge'
+              ? data.adventureMode
+              : mergedProfile.adventureMode;
         const normalizedDifficulty: DifficultyLevel =
-          data.difficulty === 'Beginner' ||
-          data.difficulty === 'Explorer' ||
-          data.difficulty === 'Legendary'
-            ? data.difficulty
-            : mergedProfile.difficulty;
+          options?.preferIncomingSettings
+            ? mergedProfile.difficulty
+            : data.difficulty === 'Beginner' ||
+                data.difficulty === 'Explorer' ||
+                data.difficulty === 'Legendary'
+              ? data.difficulty
+              : mergedProfile.difficulty;
 
         const safePersistedName =
           mergedProfile.username.trim().length >= 2

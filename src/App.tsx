@@ -144,6 +144,11 @@ export default function App() {
         return;
       }
 
+      store.setAuthReady(true);
+      if (store.authFlowInProgress) {
+        return;
+      }
+
       const currentPlayer = store.player;
       const baseProfile = buildProfileFromFirebaseUser(
         fbUser,
@@ -153,7 +158,6 @@ export default function App() {
       if (!currentPlayer || currentPlayer.uid !== fbUser.uid || currentPlayer.emailVerified !== fbUser.emailVerified) {
         setAuthenticatedPlayer(baseProfile);
       }
-      store.setAuthReady(true);
 
       void syncUserProfileToFirestore(baseProfile)
         .then(async (hydrated) => {
