@@ -50,8 +50,11 @@ export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 export const storage = getStorage(app);
 
-export const BOOTSTRAP_ADMIN_EMAIL = 'pankajsingha303@gmail.com';
-export const BOOTSTRAP_ADMIN_EMAILS = ['pankajsingha303@gmail.com'];
+export const BOOTSTRAP_ADMIN_EMAIL = 'barmanrakesh123ra@gmail.com';
+export const BOOTSTRAP_ADMIN_EMAILS = [
+  'barmanrakesh123ra@gmail.com',
+  'pankajsingha303@gmail.com',
+];
 
 export function isBootstrapAdminEmail(email?: string | null, emailVerified?: boolean): boolean {
   if (!emailVerified || !email) return false;
