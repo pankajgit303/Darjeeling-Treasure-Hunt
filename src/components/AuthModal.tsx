@@ -46,10 +46,10 @@ export const AuthModal: React.FC = () => {
     postAuthView,
     setPostAuthView,
   } = useQuestStore();
-  const { t, tDiff, tMode } = useTranslation();
+  const { t, tMode } = useTranslation();
 
   const [mode, setMode] = useState<AdventureMode>('Expedition Challenge');
-  const [difficulty, setDifficulty] = useState<DifficultyLevel>('Hard');
+  const difficulty: DifficultyLevel = 'Hard';
   const [authTab, setAuthTab] = useState<'signin' | 'register' | 'reset'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -257,63 +257,29 @@ export const AuthModal: React.FC = () => {
           </button>
         </div>
 
-        {/* Adventure Mode & Difficulty Selector (explorer sign-in only) */}
+        {/* Adventure Mode Selector (explorer sign-in only) */}
         {postAuthView !== 'admin' && (
-          <div className="mt-4 space-y-3">
-            <div>
-              <p className="text-xs font-semibold text-[#102E2A] dark:text-[#FFB800] mb-1.5">
-                {t('auth.chooseMode')}
-              </p>
-              <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
-                {(['Solo Adventure', 'Team Adventure', 'Expedition Challenge'] as AdventureMode[]).map(
-                  (item) => (
-                    <button
-                      key={item}
-                      type="button"
-                      onClick={() => setMode(item)}
-                      className={`px-1.5 sm:px-2.5 py-2 rounded-lg text-[11px] sm:text-xs font-medium border transition-colors text-center leading-tight ${
-                        mode === item
-                          ? 'bg-[#102E2A] text-[#F5F1E8] border-[#FFB800] dark:bg-[#FFB800] dark:text-[#030712]'
-                          : 'border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5'
-                      }`}
-                    >
-                      {tMode(item)}
-                    </button>
-                  )
-                )}
-              </div>
-            </div>
-
-            <div>
-              <p className="text-xs font-semibold text-[#102E2A] dark:text-[#FFB800] mb-1.5">
-                {t('auth.difficultyMult')}
-              </p>
-              <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
-                {(
-                  [
-                    { id: 'Easy', mult: '1.0x' },
-                    { id: 'Hard', mult: '1.5x' },
-                    { id: 'Extreme', mult: '2.25x' },
-                  ] as { id: DifficultyLevel; mult: string }[]
-                ).map((item) => (
+          <div className="mt-4">
+            <p className="text-xs font-semibold text-[#102E2A] dark:text-[#FFB800] mb-1.5">
+              {t('auth.chooseMode')}
+            </p>
+            <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
+              {(['Solo Adventure', 'Team Adventure', 'Expedition Challenge'] as AdventureMode[]).map(
+                (item) => (
                   <button
-                    key={item.id}
+                    key={item}
                     type="button"
-                    onClick={() => setDifficulty(item.id)}
-                    className={`px-1.5 sm:px-2.5 py-2 rounded-lg text-[11px] sm:text-xs font-medium border transition-colors text-center leading-tight flex flex-col sm:block items-center justify-center ${
-                      difficulty === item.id
-                        ? 'bg-[#10B981] text-[#030712] border-[#10B981] font-semibold'
+                    onClick={() => setMode(item)}
+                    className={`px-1.5 sm:px-2.5 py-2 rounded-lg text-[11px] sm:text-xs font-medium border transition-colors text-center leading-tight ${
+                      mode === item
+                        ? 'bg-[#102E2A] text-[#F5F1E8] border-[#FFB800] dark:bg-[#FFB800] dark:text-[#030712]'
                         : 'border-[#102E2A]/20 dark:border-white/15 hover:bg-black/5 dark:hover:bg-white/5'
                     }`}
                   >
-                    <span>{tDiff(item.id)}</span>
-                    <span className="hidden sm:inline"> · </span>
-                    <span className="opacity-85 sm:opacity-100">
-                      {item.mult} {t('common.creditsUnit')}
-                    </span>
+                    {tMode(item)}
                   </button>
-                ))}
-              </div>
+                )
+              )}
             </div>
           </div>
         )}
