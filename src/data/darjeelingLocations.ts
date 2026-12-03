@@ -74,7 +74,7 @@ export const DARJEELING_LOCATIONS: DestinationLocation[] = [
     checkpointRadiusMeters: 100,
     difficulty: 'Easy',
     baseXp: 180,
-    imageUrl: '/src/assets/images/loc_batasia_loop_1796230757282.jpg',
+    imageUrl: '/assets/images/loc_batasia_loop_1796230757282.jpg',
     artworkVariant: 'batasia',
     historySummary:
       'Commissioned in 1919, Batasia Loop solves a steep 140-foot elevation drop using a graceful spiral railway loop encircling a manicured hilltop garden and the Gorkha War Memorial.',
@@ -135,7 +135,7 @@ export const DARJEELING_LOCATIONS: DestinationLocation[] = [
     checkpointRadiusMeters: 100,
     difficulty: 'Easy',
     baseXp: 200,
-    imageUrl: '/src/assets/images/loc_happy_valley_tea_1796230759665.jpg',
+    imageUrl: '/assets/images/loc_happy_valley_tea_1796230759665.jpg',
     artworkVariant: 'tea_estate',
     historySummary:
       'Established in 1854, Happy Valley Tea Estate is one of the oldest and highest-elevation tea gardens in Darjeeling, cultivating fragrant Camellia sinensis bushes at 2,100 metres.',
@@ -166,7 +166,7 @@ export const DARJEELING_LOCATIONS: DestinationLocation[] = [
     checkpointRadiusMeters: 100,
     difficulty: 'Easy',
     baseXp: 190,
-    imageUrl: '/src/assets/images/loc_peace_pagoda_1796230759429.jpg',
+    imageUrl: '/assets/images/loc_peace_pagoda_1796230759429.jpg',
     artworkVariant: 'pagoda',
     historySummary:
       'Built under the guidance of Nichidatsu Fujii and inaugurated in November 1992, the Darjeeling Peace Pagoda stands on Jalapahar hill with four golden avatars of Lord Buddha.',
@@ -257,7 +257,7 @@ export const DARJEELING_LOCATIONS: DestinationLocation[] = [
     checkpointRadiusMeters: 100,
     difficulty: 'Hard',
     baseXp: 230,
-    imageUrl: '/src/assets/images/loc_ghum_monastery_1796230758508.jpg',
+    imageUrl: '/assets/images/loc_ghum_monastery_1796230758508.jpg',
     artworkVariant: 'monastery',
     historySummary:
       'Founded in 1850 by Lama Sherab Gyatso, Yiga Choeling is the oldest Tibetan Buddhist monastery in the Darjeeling region, famous for its 15-foot Maitreya Buddha statue.',
@@ -288,7 +288,7 @@ export const DARJEELING_LOCATIONS: DestinationLocation[] = [
     checkpointRadiusMeters: 100,
     difficulty: 'Hard',
     baseXp: 260,
-    imageUrl: '/src/assets/images/loc_tiger_hill_1796230757836.jpg',
+    imageUrl: '/assets/images/loc_tiger_hill_1796230757836.jpg',
     artworkVariant: 'tiger_hill',
     historySummary:
       'Rising to 2,590 metres, Tiger Hill is the highest summit in the immediate Darjeeling hills and is renowned worldwide for golden-hour sunrise views across Mount Kanchenjunga and Mount Everest.',

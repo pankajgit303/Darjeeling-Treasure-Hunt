@@ -400,7 +400,6 @@ export const LiveCameraVerifyModal: React.FC<LiveCameraVerifyModalProps> = ({ op
     activeRiddle,
     playerCoords,
     soundMuted,
-    markRiddleSolved,
     unlockCheckpoint,
     completeDailyChallenge,
     saveVerifiedPhoto,
@@ -501,19 +500,6 @@ export const LiveCameraVerifyModal: React.FC<LiveCameraVerifyModalProps> = ({ op
     }
   };
 
-  const handleDemoVerify = () => {
-    if (preview?.dataUrl) {
-      saveVerifiedPhoto(location.id, preview.dataUrl);
-    }
-    markRiddleSolved(location.id);
-    playTreasureFanfare(soundMuted);
-    setStatus({
-      type: 'success',
-      text: `Demo verification passed — Mystery #${location.order} unlocked (no Credits awarded in demo mode).`,
-    });
-    window.setTimeout(onClose, 1400);
-  };
-
   return (
     <ThemedModal
       open={open}
@@ -565,15 +551,6 @@ export const LiveCameraVerifyModal: React.FC<LiveCameraVerifyModalProps> = ({ op
         >
           <ShieldCheck className="w-4 h-4" />
           {busy ? 'Verifying…' : 'Verify Geofence + Landmark'}
-        </button>
-        <button
-          type="button"
-          disabled={busy}
-          onClick={handleDemoVerify}
-          className="inline-flex items-center justify-center gap-2 py-2 rounded-lg border border-[#10B981]/45 text-[#10B981] text-[11px] font-semibold hover:bg-[#10B981]/10 disabled:opacity-50"
-        >
-          <Sparkles className="w-3.5 h-3.5" />
-          Judge Demo: Simulate Verified Check
         </button>
       </div>
 

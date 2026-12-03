@@ -1,4 +1,6 @@
 import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { describeWmoWeatherCode, WorldDataStore } from './worldDataStore';
@@ -105,7 +107,7 @@ test('describeWmoWeatherCode maps mountain weather codes cleanly', () => {
 
 test('WorldDataStore upgrades legacy default coordinates to exact OSM coordinates while preserving custom edits', async () => {
   const { DARJEELING_LOCATIONS } = await import('../src/data/darjeelingLocations');
-  const tmpPath = `/tmp/world-migrate-test-${Date.now()}.json`;
+  const tmpPath = path.join(os.tmpdir(), `world-migrate-test-${Date.now()}.json`);
   const persistedLocations = DARJEELING_LOCATIONS.map((loc) => {
     if (loc.id === 'ghum-railway-station') {
       return {
