@@ -105,7 +105,7 @@ service cloud.firestore {
         && isValidId(data.id)
         && data.uid == userId
         && isValidId(data.uid)
-        && data.type in ['welcome_bonus', 'mystery_reward', 'clue_purchase', 'daily_bonus']
+        && data.type in ['welcome_bonus', 'mystery_reward', 'clue_purchase', 'daily_bonus', 'reward_redemption']
         && data.amount is int && data.amount >= -1000 && data.amount <= 5000
         && data.balanceAfter is int && data.balanceAfter >= 0 && data.balanceAfter <= 1000000
         && (!('locationId' in data) || (isValidId(data.locationId) && data.locationId.size() <= 110))
@@ -397,6 +397,15 @@ service cloud.firestore {
               && transactionId == 'daily_' + incoming().dateKey + '_' + incoming().dailyId
               && incoming().amount in [40, 100]
               && exists(/databases/$(database)/documents/users/$(userId))
+              && getAfter(/databases/$(database)/documents/users/$(userId)).data.xp == get(/databases/$(database)/documents/users/$(userId)).data.xp + incoming().amount
+              && incoming().balanceAfter == getAfter(/databases/$(database)/documents/users/$(userId)).data.xp
+            )
+            || (
+              incoming().type == 'reward_redemption'
+              && incoming().amount <= -50
+              && incoming().amount >= -1000
+              && exists(/databases/$(database)/documents/users/$(userId))
+              && get(/databases/$(database)/documents/users/$(userId)).data.xp >= -incoming().amount
               && getAfter(/databases/$(database)/documents/users/$(userId)).data.xp == get(/databases/$(database)/documents/users/$(userId)).data.xp + incoming().amount
               && incoming().balanceAfter == getAfter(/databases/$(database)/documents/users/$(userId)).data.xp
             )

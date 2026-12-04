@@ -20,6 +20,7 @@ import {
   joinTeamInFirestore,
   leaveTeamInFirestore,
   purchaseClueWithCreditsInFirestore,
+  redeemPartnerRewardInFirestore,
   resetLocationsInFirestore,
   syncEventToFirestore,
   syncLocationToFirestore,
@@ -138,6 +139,11 @@ interface QuestStoreState {
     locationId: string,
     clueNumber: ClueNumber
   ) => Promise<{ ok: boolean; error?: string }>;
+  redeemPartnerReward: (reward: {
+    id: string;
+    title: string;
+    cost: number;
+  }) => Promise<{ ok: boolean; error?: string }>;
   setLeaderboard: (leaderboard: LeaderboardEntry[]) => void;
   setSuspiciousLogs: (logs: SuspiciousSubmissionLog[]) => void;
   setTeam: (team: TeamInfo | null) => void;
@@ -778,6 +784,74 @@ export const useQuestStore = create<QuestStoreState>()(
             [locationId]: nextForLoc,
           },
         }));
+        return { ok: true };
+      },
+      redeemPartnerReward: async (reward) => {
+        const state = get();
+        if (!state.player) {
+          set({ authModalOpen: true });
+          return { ok: false, error: 'Please sign in first to redeem credits.' };
+        }
+        const safeCost = Math.max(1, Math.round(reward.cost));
+        if (state.player.xp < safeCost) {
+          return {
+            ok: false,
+            error: `Need ${safeCost - state.player.xp} more Credits to redeem this reward.`,
+          };
+        }
+
+        if (!state.player.isGuest && auth.currentUser) {
+          try {
+            const res = await redeemPartnerRewardInFirestore({
+              rewardId: reward.id,
+              rewardTitle: reward.title,
+              cost: safeCost,
+            });
+            const latest = get();
+            if (latest.player && latest.player.uid === state.player.uid) {
+              const updatedPlayer: PlayerProfile = {
+                ...latest.player,
+                xp: res.newXp,
+                level: res.newLevel,
+              };
+              const lbEntry: LeaderboardEntry = {
+                uid: updatedPlayer.uid,
+                username: updatedPlayer.username,
+                avatarUrl: updatedPlayer.avatarUrl,
+                xp: updatedPlayer.xp,
+                level: updatedPlayer.level,
+                stampsCount: latest.stamps.length,
+                mode: updatedPlayer.adventureMode,
+                teamName: updatedPlayer.teamName,
+                isCurrentUser: true,
+              };
+              const nextBoard = [
+                ...latest.leaderboard.filter((e) => e.uid !== updatedPlayer.uid),
+                lbEntry,
+              ].sort((a, b) => b.xp - a.xp);
+              set({ player: updatedPlayer, leaderboard: nextBoard });
+              persistCurrentUserBackup(get());
+              postLeaderboardEntry({ ...lbEntry, isCurrentUser: undefined });
+              void syncStampAndLeaderboardToFirestore(updatedPlayer, null, latest.stamps.length).catch(() => {});
+            }
+            return { ok: true };
+          } catch (err) {
+            return {
+              ok: false,
+              error: formatFirebaseAuthError(err) || 'Could not redeem credits right now.',
+            };
+          }
+        }
+
+        const nextXp = Math.max(0, state.player.xp - safeCost);
+        const nextLevel = calculateLevelFromXp(nextXp);
+        const updatedPlayer: PlayerProfile = {
+          ...state.player,
+          xp: nextXp,
+          level: nextLevel,
+        };
+        set({ player: updatedPlayer });
+        persistCurrentUserBackup(get());
         return { ok: true };
       },
       setLeaderboard: (leaderboard) => set({ leaderboard }),

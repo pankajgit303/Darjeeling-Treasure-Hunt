@@ -1177,6 +1177,65 @@ export async function purchaseClueWithCreditsInFirestore(params: {
   }
 }
 
+export async function redeemPartnerRewardInFirestore(params: {
+  rewardId: string;
+  rewardTitle: string;
+  cost: number;
+}): Promise<{ newXp: number; newLevel: number }> {
+  if (!auth.currentUser) {
+    throw new Error('Sign in required to redeem credits.');
+  }
+  const uid = auth.currentUser.uid;
+  const safeCost = Math.min(1000, Math.max(50, Math.round(params.cost)));
+  const safeRewardId = params.rewardId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 32) || 'reward';
+  const txId = `reward_${safeRewardId}_${Date.now()}`.slice(0, 96);
+  const userRef = doc(db, 'users', uid);
+  const txRef = doc(db, 'users', uid, 'creditTransactions', txId);
+
+  try {
+    return await enqueueUserCreditTx(uid, () =>
+      runTransaction(db, async (tx) => {
+        const userSnap = await tx.get(userRef);
+        const currentXp = Math.max(
+          0,
+          Math.round(Number(userSnap.exists() ? userSnap.data()?.xp ?? 0 : 0))
+        );
+        if (currentXp < safeCost) {
+          throw new Error(
+            `Insufficient credits. This reward costs ${safeCost} Credits (you have ${currentXp} Credits).`
+          );
+        }
+        const nextXp = currentXp - safeCost;
+        const nextLevel = calculateLevelFromXp(nextXp);
+
+        tx.update(userRef, {
+          xp: nextXp,
+          level: nextLevel,
+          lastCreditTxId: txId,
+          updatedAt: serverTimestamp(),
+        });
+
+        tx.set(txRef, {
+          id: txId,
+          uid,
+          type: 'reward_redemption',
+          amount: -safeCost,
+          balanceAfter: nextXp,
+          reason: `Redeemed ${params.rewardTitle}`.slice(0, 200),
+          createdAt: serverTimestamp(),
+        });
+
+        return { newXp: nextXp, newLevel: nextLevel };
+      })
+    );
+  } catch (err) {
+    if (err instanceof Error && err.message.startsWith('Insufficient credits')) {
+      throw err;
+    }
+    handleFirestoreError(err, OperationType.WRITE, `users/${uid}/creditTransactions/${txId}`);
+  }
+}
+
 export async function fetchLeaderboardFromFirestore(): Promise<LeaderboardEntry[]> {
   const path = 'leaderboard';
   try {

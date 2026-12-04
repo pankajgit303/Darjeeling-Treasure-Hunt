@@ -281,12 +281,36 @@ interface CreditsRewardsModalProps {
 export const CreditsRewardsModal: React.FC<CreditsRewardsModalProps> = ({ open, onClose, onViewDashboard }) => {
   const player = useQuestStore((s) => s.player);
   const setAuthModalOpen = useQuestStore((s) => s.setAuthModalOpen);
+  const redeemPartnerReward = useQuestStore((s) => s.redeemPartnerReward);
   const balance = player?.xp ?? 0;
-  const [voucher, setVoucher] = useState<{ title: string; code: string } | null>(null);
+  const [voucher, setVoucher] = useState<{ title: string; code: string; cost: number } | null>(null);
+  const [redeemingId, setRedeemingId] = useState<string | null>(null);
+  const [redeemError, setRedeemError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open) setVoucher(null);
+    if (!open) {
+      setVoucher(null);
+      setRedeemingId(null);
+      setRedeemError(null);
+    }
   }, [open]);
+
+  const handleRedeem = async (r: { id: string; title: string; cost: number }) => {
+    if (redeemingId) return;
+    setRedeemingId(r.id);
+    setRedeemError(null);
+    const res = await redeemPartnerReward(r);
+    setRedeemingId(null);
+    if (res.ok) {
+      setVoucher({
+        title: r.title,
+        cost: r.cost,
+        code: buildVoucherCode(player?.uid || 'guest', r.id),
+      });
+    } else {
+      setRedeemError(res.error || 'Could not redeem credits.');
+    }
+  };
 
   return (
     <ThemedModal
@@ -308,7 +332,9 @@ export const CreditsRewardsModal: React.FC<CreditsRewardsModalProps> = ({ open, 
           <CheckCircle2 className="w-8 h-8 mx-auto text-[#10B981]" />
           <p className="font-semibold">{voucher.title}</p>
           <p className="font-mono-tabular text-lg font-bold text-[#FFB800] tracking-wider">{voucher.code}</p>
-          <p className="text-[11px] text-[#F5F1E8]/70">Show this voucher code at the partner counter.</p>
+          <p className="text-[11px] text-[#F5F1E8]/70">
+            {voucher.cost} Credits deducted · Show this voucher code at the partner counter.
+          </p>
           <button
             type="button"
             onClick={() => setVoucher(null)}
@@ -321,6 +347,7 @@ export const CreditsRewardsModal: React.FC<CreditsRewardsModalProps> = ({ open, 
         <ul className="space-y-2">
           {PARTNER_REWARDS.map((r) => {
             const affordable = balance >= r.cost;
+            const isBusy = redeemingId === r.id;
             return (
               <li
                 key={r.id}
@@ -334,13 +361,11 @@ export const CreditsRewardsModal: React.FC<CreditsRewardsModalProps> = ({ open, 
                 </div>
                 <button
                   type="button"
-                  disabled={!player || !affordable}
-                  onClick={() =>
-                    setVoucher({ title: r.title, code: buildVoucherCode(player?.uid || 'guest', r.id) })
-                  }
+                  disabled={!player || !affordable || Boolean(redeemingId)}
+                  onClick={() => void handleRedeem(r)}
                   className="px-2.5 py-1.5 rounded-lg bg-[#FFB800] text-[#030712] text-[11px] font-bold hover:bg-[#e5a600] disabled:opacity-40 shrink-0"
                 >
-                  {affordable ? 'Redeem' : `Need ${r.cost - balance}`}
+                  {isBusy ? 'Redeeming…' : affordable ? 'Redeem' : `Need ${r.cost - balance}`}
                 </button>
               </li>
             );
@@ -348,8 +373,12 @@ export const CreditsRewardsModal: React.FC<CreditsRewardsModalProps> = ({ open, 
         </ul>
       )}
 
+      {redeemError && (
+        <p className="text-[11px] text-red-300 leading-relaxed">{redeemError}</p>
+      )}
+
       <p className="text-[10px] text-[#F5F1E8]/50">
-        Partner vouchers are a pilot preview — your Credits balance is not deducted.
+        Redeeming deducts Credits from your balance and issues a partner voucher code.
       </p>
 
       <div className="flex gap-2">
