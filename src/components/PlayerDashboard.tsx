@@ -26,6 +26,7 @@ import {
   resolveAdminStatus,
   uploadPlayerAvatar,
 } from '../lib/firebase';
+import { CreditsRewardsModal } from './JudgeFeatureModals';
 import { useQuestStore } from '../store/questStore';
 import { AdventureMode } from '../types/quest';
 import {
@@ -67,6 +68,7 @@ export const PlayerDashboard: React.FC = () => {
   const [teamLoading, setTeamLoading] = useState(false);
   const [teamError, setTeamError] = useState<string | null>(null);
   const [copiedCode, setCopiedCode] = useState(false);
+  const [rewardsModalOpen, setRewardsModalOpen] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [verificationNotice, setVerificationNotice] = useState<string | null>(null);
   const [checkingVerification, setCheckingVerification] = useState(false);
@@ -386,7 +388,12 @@ export const PlayerDashboard: React.FC = () => {
         {/* Credits & Progress Bento */}
         <div className="lg:col-span-4 min-w-0 rounded-2xl border border-[#102E2A]/15 dark:border-white/10 bg-[#102E2A] text-[#F5F1E8] p-4 sm:p-6 flex flex-col justify-between gap-4">
           <div className="flex flex-wrap items-start sm:items-center justify-between gap-2">
-            <div className="min-w-0">
+            <button
+              type="button"
+              onClick={() => setRewardsModalOpen(true)}
+              title="Redeem Credits at Local Darjeeling Partners"
+              className="min-w-0 text-left hover:opacity-90 transition-opacity"
+            >
               <p className="text-xs text-[#F5F1E8]/75">{t('dash.creditsAndLevel')}</p>
               <p className="font-display text-xl sm:text-2xl font-bold text-[#FFB800] flex items-center gap-2 mt-0.5">
                 <Coins className="w-5 h-5 shrink-0" />
@@ -397,7 +404,7 @@ export const PlayerDashboard: React.FC = () => {
                   })}
                 </span>
               </p>
-            </div>
+            </button>
             <div className="flex items-center gap-1.5 text-xs font-mono-tabular text-[#10B981] shrink-0">
               <Flame className="w-4 h-4 text-[#FFB800]" />
               <span>{t('dash.streak', { days: player.streakDays })}</span>
@@ -761,6 +768,11 @@ export const PlayerDashboard: React.FC = () => {
           })}
         </div>
       </section>
+      <CreditsRewardsModal
+        open={rewardsModalOpen}
+        onClose={() => setRewardsModalOpen(false)}
+        onViewDashboard={() => setRewardsModalOpen(false)}
+      />
     </div>
   );
 };
